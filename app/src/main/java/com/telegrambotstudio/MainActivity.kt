@@ -32,6 +32,27 @@ class MainActivity : ComponentActivity() {
     }
 }
 private data class Bot(val name: String, val username: String)
+private data class ChatContact(val botUsername: String, val chatId: String, val username: String, val lastMessage: String)
+
+private fun loadRecentChats(context: android.content.Context): List<ChatContact> = try {
+    val raw = context.getSharedPreferences("bot_studio_chats", android.content.Context.MODE_PRIVATE)
+        .getString("items", "[]") ?: "[]"
+    val array = org.json.JSONArray(raw)
+    (0 until array.length()).map { i ->
+        val item = array.getJSONObject(i)
+        ChatContact(item.getString("botUsername"), item.getString("chatId"), item.optString("username"), item.optString("lastMessage"))
+    }
+} catch (_: Exception) { emptyList() }
+
+private fun saveRecentChats(context: android.content.Context, chats: List<ChatContact>) {
+    val array = org.json.JSONArray()
+    chats.take(100).forEach { chat ->
+        array.put(org.json.JSONObject().put("botUsername", chat.botUsername).put("chatId", chat.chatId)
+            .put("username", chat.username).put("lastMessage", chat.lastMessage))
+    }
+    context.getSharedPreferences("bot_studio_chats", android.content.Context.MODE_PRIVATE)
+        .edit().putString("items", array.toString()).apply()
+}
 
 private fun loadSavedBots(context: android.content.Context): List<Bot> = try {
     val raw = context.getSharedPreferences("bot_studio_bots", android.content.Context.MODE_PRIVATE)
@@ -81,6 +102,7 @@ private fun BotStudioApp() {
     var connecting by remember { mutableStateOf(false) }
     var connectionMessage by remember { mutableStateOf<String?>(null) }
     var bots by remember { mutableStateOf(loadSavedBots(context)) }
+    var recentChats by remember { mutableStateOf(loadRecentChats(context)) }
     LaunchedEffect(bots) { saveBots(context, bots) }
     val nav = if (isEnglish) listOf("Home", "Bots", "Flow Builder", "Settings") else listOf("خانه", "ربات‌ها", "طراحی ربات", "تنظیمات")
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Navy, surface = Panel)) {
@@ -166,6 +188,21 @@ private fun BotStudioApp() {
                         OutlinedTextField(chatId, { chatId = it }, label = { Text("Chat ID") }, singleLine = true)
                         OutlinedTextField(outgoingMessage, { outgoingMessage = it }, label = { Text(if (isEnglish) "Message" else "متن پیام") }, minLines = 2)
                         Text(if (isEnglish) "The user must first start the bot or add it to a group. Obtain the chat ID from an incoming update." else "کاربر باید ابتدا به ربات پیام بدهد یا ربات را به گروه اضافه کند. شناسه گفتگو را از پیام دریافتی ربات به دست آورید.", color = Muted, fontSize = 11.sp)
+                        val botChats = recentChats.filter { it.botUsername.equals(selectedBot!!.username, true) }
+                        if (botChats.isNotEmpty()) {
+                            Text(if (isEnglish) "Recent conversations" else "گفتگوهای اخیر", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            botChats.take(8).forEach { contact ->
+                                Row(Modifier.fillMaxWidth().clickable { chatId = contact.chatId; sendStatus = null }
+                                    .background(Navy, RoundedCornerShape(10.dp)).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(contact.username.ifBlank { if (isEnglish) "Telegram user / group" else "کاربر / گروه تلگرام" }, color = Color.White, fontSize = 12.sp)
+                                        Text(contact.chatId, color = Accent, fontSize = 11.sp)
+                                        Text(contact.lastMessage, color = Muted, fontSize = 10.sp, maxLines = 1)
+                                    }
+                                    TextButton(onClick = { chatId = contact.chatId; sendStatus = null }) { Text(if (isEnglish) "Use" else "انتخاب") }
+                                }
+                            }
+                        }
                         sendStatus?.let { Text(it, color = if (it.startsWith("✓")) Color(0xFF81C784) else Color(0xFFFF8A80), fontSize = 12.sp) }
                         Text(if (isEnglish) "Receive messages and run the saved visual flow" else "دریافت پیام‌ها و اجرای گردش کار ذخیره‌شده", color = Color.White, fontSize = 12.sp)
                         pollStatus?.let { Text(it, color = Muted, fontSize = 11.sp) }
@@ -191,6 +228,11 @@ private fun BotStudioApp() {
                                                 val reply = flow.reply
                                                 if (!reply.isNullOrBlank()) TelegramBotApi.sendMessage(token, update.chatId, reply)
                                                 android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                    val contact = ChatContact(bot.username, update.chatId, update.username, update.text.take(120))
+                                                    recentChats = (listOf(contact) + recentChats.filterNot {
+                                                        it.botUsername.equals(bot.username, true) && it.chatId == update.chatId
+                                                    }).take(100)
+                                                    saveRecentChats(context, recentChats)
                                                     pollStatus = if (!reply.isNullOrBlank()) {
                                                         if (isEnglish) "Message received; automatic reply sent." else "پیام دریافت شد؛ پاسخ خودکار ارسال شد."
                                                     } else {
