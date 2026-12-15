@@ -366,6 +366,11 @@ private fun BotStudioApp() {
     Column(Modifier.fillMaxSize()) {
         Text(if (en) "Conversation flow" else "جریان مکالمه ربات", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(if (en) "Create and edit your bot's steps" else "مراحل مکالمه ربات را بسازید و ویرایش کنید", color = Muted, fontSize = 13.sp)
+        InfoCard(
+            if (en) "Condition rules" else "راهنمای شرط‌ها",
+            if (en) "Write contains:word, equals:word or startsWith:word in a Condition block. Consecutive conditions apply to the next Reply using AND. Replies without conditions are defaults; every matching Reply is sent."
+            else "در بلوک شرط از contains:متن یا equals:متن یا startsWith:متن استفاده کنید. شرط‌های پشت‌سرهم با AND روی پاسخ بعدی اعمال می‌شوند. پاسخ بدون شرط، پیش‌فرض است؛ تمام پاسخ‌های منطبق ارسال می‌شوند."
+        )
         if (bots.isNotEmpty()) {
             OutlinedButton(onClick = { showBotPicker = true }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.SmartToy, null); Spacer(Modifier.width(8.dp))
