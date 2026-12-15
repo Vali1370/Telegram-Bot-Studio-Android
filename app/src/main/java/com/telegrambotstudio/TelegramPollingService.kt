@@ -101,8 +101,10 @@ class TelegramPollingService : Service() {
                                 "chat_title" to update.chatTitle,
                                 "language_code" to update.languageCode,
                                 "bot_username" to username.removePrefix("@")
-                            )
+                            ),
+                            UserStateStore.load(this, username, update.chatId)
                         )
+                        if (flow.success) UserStateStore.save(this, username, update.chatId, flow.userState)
                         flow.replies.forEach { reply ->
                             if (reply.isNotBlank() && !botWorker.stopped) {
                                 TelegramBotApi.sendMessage(token, update.chatId, reply)
