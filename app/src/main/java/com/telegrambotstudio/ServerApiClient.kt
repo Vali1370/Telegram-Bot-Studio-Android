@@ -125,11 +125,15 @@ object ServerApiClient {
                         val operator = if (parts.size == 3) parts[1].trim().lowercase() else parts[0].trim().lowercase()
                         val value = parts.last().trim()
                         val allowedFields = setOf("message", "username", "first_name", "last_name", "chat_id", "chat_type", "chat_title", "language_code", "bot_username")
-                        require(field in allowedFields) { "Unknown condition field '$field'." }
+                        require(field in allowedFields || field.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) { "Unknown condition field '$field'." }
                         val mappedOperator = when (operator) {
                             "contains" -> "contains"
                             "equals" -> "equals"
                             "startswith" -> "startsWith"
+                            "gt" -> "gt"
+                            "gte" -> "gte"
+                            "lt" -> "lt"
+                            "lte" -> "lte"
                             else -> null
                         }
                         if (mappedOperator != null && value.isNotEmpty()) pendingConditions += Triple(field, mappedOperator, value)
@@ -145,11 +149,15 @@ object ServerApiClient {
                     val operator = if (parts.size == 3) parts[1].trim().lowercase() else parts[0].trim().lowercase()
                     val value = parts.last().trim()
                     val allowedFields = setOf("message", "username", "first_name", "last_name", "chat_id", "chat_type", "chat_title", "language_code", "bot_username")
-                    require(field in allowedFields) { "Unknown condition field '$field'." }
+                    require(field in allowedFields || field.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) { "Unknown condition field '$field'." }
                     val mappedOperator = when (operator) {
                         "contains" -> "contains"
                         "equals" -> "equals"
                         "startswith" -> "startsWith"
+                        "gt" -> "gt"
+                        "gte" -> "gte"
+                        "lt" -> "lt"
+                        "lte" -> "lte"
                         else -> null
                     }
                     require(mappedOperator != null && value.isNotEmpty()) { "Invalid Else If condition." }
