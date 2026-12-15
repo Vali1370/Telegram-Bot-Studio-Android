@@ -1,50 +1,68 @@
 package com.telegrambotstudio
 
-/** Deterministic local interpreter for visual workflow previews. */
+/** Deterministic local interpreter for visual workflow previews and on-device polling. */
 data class FlowBlock(val id: Long, val kind: String, val title: String, val detail: String)
 
 data class FlowExecutionResult(
     val success: Boolean,
-    val reply: String?,
+    val replies: List<String>,
     val trace: List<String>,
     val error: String? = null
-)
+) {
+    val reply: String? get() = replies.lastOrNull()
+}
 
 object FlowEngine {
+    private data class Rule(val operator: String, val expected: String)
+
+    private fun parseRule(detail: String): Rule? {
+        val separator = detail.indexOf(':')
+        if (separator <= 0) return null
+        val operator = detail.substring(0, separator).trim().lowercase()
+        val expected = detail.substring(separator + 1).trim()
+        require(operator in setOf("contains", "equals", "startswith")) {
+            "Unknown condition '$operator'. Use contains:, equals: or startsWith:."
+        }
+        require(expected.isNotEmpty()) { "Condition value cannot be empty." }
+        return Rule(operator, expected)
+    }
+
+    private fun matches(message: String, rule: Rule): Boolean = when (rule.operator) {
+        "contains" -> message.contains(rule.expected, ignoreCase = true)
+        "equals" -> message.trim().equals(rule.expected, ignoreCase = true)
+        "startswith" -> message.trim().startsWith(rule.expected, ignoreCase = true)
+        else -> false
+    }
+
     fun execute(incomingMessage: String, username: String, blocks: List<FlowBlock>): FlowExecutionResult {
-        if (incomingMessage.isBlank()) return FlowExecutionResult(false, null, emptyList(), "Incoming message is empty.")
-        if (blocks.none { it.kind == "trigger" }) return FlowExecutionResult(false, null, emptyList(), "Add a trigger block first.")
-
+        if (incomingMessage.isBlank()) return FlowExecutionResult(false, emptyList(), emptyList(), "Incoming message is empty.")
+        if (blocks.none { it.kind == "trigger" }) return FlowExecutionResult(false, emptyList(), emptyList(), "Add a trigger block first.")
         val trace = mutableListOf("Trigger: incoming message received.")
-        var reply: String? = null
-
+        val replies = mutableListOf<String>()
+        val pendingRules = mutableListOf<Rule>()
         for (block in blocks) {
             when (block.kind) {
                 "trigger" -> Unit
-                "condition" -> {
-                    val rule = block.detail.trim()
-                    val separator = rule.indexOf(':')
-                    if (separator > 0) {
-                        val operator = rule.substring(0, separator).trim().lowercase()
-                        val expected = rule.substring(separator + 1).trim()
-                        val passed = when (operator) {
-                            "contains" -> expected.isNotEmpty() && incomingMessage.contains(expected, ignoreCase = true)
-                            "equals" -> incomingMessage.trim().equals(expected, ignoreCase = true)
-                            "startswith" -> expected.isNotEmpty() && incomingMessage.trim().startsWith(expected, ignoreCase = true)
-                            else -> return FlowExecutionResult(false, null, trace, "Unknown condition '$operator'. Use contains:, equals: or startsWith:.")
-                        }
-                        trace += "Condition ${block.title}: ${if (passed) "passed" else "not matched"}."
-                        if (!passed) return FlowExecutionResult(true, null, trace)
-                    } else {
-                        trace += "Condition ${block.title}: no rule configured; treated as informational."
+                "condition" -> try {
+                    val rule = parseRule(block.detail)
+                    if (rule == null) trace += "Condition ${block.title}: no rule configured; ignored."
+                    else {
+                        pendingRules += rule
+                        trace += "Condition ${block.title}: queued for the next reply (AND)."
                     }
+                } catch (error: IllegalArgumentException) {
+                    return FlowExecutionResult(false, replies, trace, error.message)
                 }
                 "reply" -> {
-                    reply = block.detail.replace("{message}", incomingMessage).replace("{username}", username)
-                    trace += "Reply block evaluated."
+                    val passed = pendingRules.all { matches(incomingMessage, it) }
+                    trace += if (passed) "Reply block matched." else "Reply block skipped: condition not matched (one or more rules failed)."
+                    if (passed) replies += block.detail.replace("{message}", incomingMessage).replace("{username}", username)
+                    pendingRules.clear()
                 }
             }
         }
-        return FlowExecutionResult(true, reply, trace)
+        if (pendingRules.isNotEmpty()) trace += "Warning: condition block(s) at the end have no following reply."
+        trace += "Workflow produced ${replies.size} reply message(s)."
+        return FlowExecutionResult(true, replies, trace)
     }
 }
