@@ -30,8 +30,8 @@ object FlowEngine {
         return Rule(field, operator, expected)
     }
 
-    private fun matches(message: String, rule: Rule, variables: Map<String, String>): Boolean {
-        val actual = if (rule.field == "message") message else state[rule.field] ?: variables[rule.field] ?: return false
+    private fun matches(message: String, rule: Rule, variables: Map<String, String>, userState: Map<String, String>): Boolean {
+        val actual = if (rule.field == "message") message else userState[rule.field] ?: variables[rule.field] ?: return false
         return when (rule.operator) {
             "contains" -> actual.contains(rule.expected, ignoreCase = true)
             "equals" -> actual.trim().equals(rule.expected, ignoreCase = true)
@@ -89,7 +89,7 @@ object FlowEngine {
                 "else_if" -> try {
                     val rule = parseRule(block.detail)
                         ?: throw IllegalArgumentException("Else If requires a condition such as contains:word.")
-                    val allowed = lastConditionMatched == false && matches(incomingMessage, rule, variables)
+                    val allowed = lastConditionMatched == false && matches(incomingMessage, rule, variables, state)
                     lastConditionMatched = when (lastConditionMatched) {
                         true -> true
                         false -> allowed
@@ -109,7 +109,7 @@ object FlowEngine {
                 "reply" -> {
                     val hasConditions = pendingRules.isNotEmpty()
                     val passed = branchReplyGate ?: if (hasConditions) {
-                        pendingRules.all { matches(incomingMessage, it, variables) }
+                        pendingRules.all { matches(incomingMessage, it, variables, state) }
                     } else true
                     if (branchReplyGate == null && hasConditions) {
                         lastConditionMatched = passed
