@@ -25,7 +25,8 @@ data class TelegramIncomingMessage(
     val lastName: String = "",
     val languageCode: String = "",
     val chatType: String = "",
-    val chatTitle: String = ""
+    val chatTitle: String = "",
+    val userId: String = ""
 )
 
 object BotTokenVault {
@@ -125,7 +126,8 @@ object TelegramBotApi {
                 from?.optString("last_name").orEmpty(),
                 from?.optString("language_code").orEmpty(),
                 chat.optString("type"),
-                chat.optString("title")
+                chat.optString("title"),
+                from?.optLong("id", 0L)?.takeIf { it > 0L }?.toString().orEmpty()
             )
         }
     }
