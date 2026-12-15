@@ -73,6 +73,7 @@ object FlowEngine {
                 }
                 "else" -> {
                     val allowed = lastConditionMatched == false
+                    if (allowed) lastConditionMatched = true
                     branchReplyGate = allowed
                     trace += "Else branch: ${if (allowed) "selected" else "skipped"}."
                 }
