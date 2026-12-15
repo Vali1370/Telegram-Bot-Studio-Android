@@ -11,20 +11,33 @@ export function verifySecret(received, expectedHash) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-export function buildReply(text, flow) {
-  if (typeof text !== "string" || !Array.isArray(flow)) return null;
+export function buildReplies(text, flow) {
+  if (typeof text !== "string" || !Array.isArray(flow)) return [];
+  const replies = [];
   for (const step of flow) {
     if (!step || step.type !== "reply" || typeof step.text !== "string") continue;
-    const matches = typeof step.contains === "string"
-      ? text.toLocaleLowerCase().includes(step.contains.toLocaleLowerCase())
-      : typeof step.equals === "string"
-        ? text.trim().toLocaleLowerCase() === step.equals.toLocaleLowerCase()
-        : typeof step.startsWith === "string"
-          ? text.trim().toLocaleLowerCase().startsWith(step.startsWith.toLocaleLowerCase())
-          : true;
-    if (matches) return step.text.replaceAll("{message}", text);
+    const conditions = Array.isArray(step.conditions) ? step.conditions : [
+      ...(typeof step.contains === "string" ? [{ operator: "contains", value: step.contains }] : []),
+      ...(typeof step.equals === "string" ? [{ operator: "equals", value: step.equals }] : []),
+      ...(typeof step.startsWith === "string" ? [{ operator: "startsWith", value: step.startsWith }] : [])
+    ];
+    const matches = conditions.every(condition => {
+      if (!condition || typeof condition.value !== "string") return false;
+      const expected = condition.value.toLocaleLowerCase();
+      switch (condition.operator) {
+        case "contains": return text.toLocaleLowerCase().includes(expected);
+        case "equals": return text.trim().toLocaleLowerCase() === expected;
+        case "startsWith": return text.trim().toLocaleLowerCase().startsWith(expected);
+        default: return false;
+      }
+    });
+    if (matches) replies.push(step.text.replaceAll("{message}", text));
   }
-  return null;
+  return replies;
+}
+
+export function buildReply(text, flow) {
+  return buildReplies(text, flow)[0] ?? null;
 }
 
 // A crashed webhook can leave an unprocessed claim behind. Reclaim it after
