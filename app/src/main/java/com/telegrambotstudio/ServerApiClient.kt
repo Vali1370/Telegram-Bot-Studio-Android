@@ -20,8 +20,7 @@ object ServerConfigVault {
     private const val KEY_ALIAS = "telegram_server_config_key"
 
     fun save(context: Context, baseUrl: String, apiKey: String) {
-        require(baseUrl.startsWith("https://") || baseUrl.startsWith("http://10.") ||
-            baseUrl.startsWith("http://192.168.") || baseUrl.startsWith("http://172."))
+        require(baseUrl.startsWith("https://"))
         require(apiKey.isNotBlank())
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
@@ -100,9 +99,8 @@ object ServerApiClient {
     private fun request(base: String, path: String, key: String?, body: JSONObject?,
                        method: String = if (body == null) "GET" else "POST"): JSONObject {
         val normalized = base.trim().trimEnd('/')
-        require(normalized.startsWith("https://") || normalized.startsWith("http://10.") ||
-            normalized.startsWith("http://192.168.") || normalized.startsWith("http://172.")) {
-            "Use HTTPS, or a private LAN address for local testing."
+        require(normalized.startsWith("https://")) {
+            "Use HTTPS for secure server communication."
         }
         val connection = URL(normalized + path).openConnection() as HttpURLConnection
         try {
