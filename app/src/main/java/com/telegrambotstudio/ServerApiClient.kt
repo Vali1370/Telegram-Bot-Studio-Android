@@ -93,7 +93,7 @@ object ServerApiClient {
 
     fun syncVisualFlow(context: Context, botId: String, blocks: List<FlowBlock>): Int {
         val flow = org.json.JSONArray()
-        val pendingConditions = mutableListOf<Pair<String, String>>()
+        val pendingConditions = mutableListOf<Triple<String, String, String>>()
         var elseNextReply = false
         var elseIfNextReply = false
         blocks.forEach { block ->
@@ -102,35 +102,41 @@ object ServerApiClient {
                     elseNextReply = false
                     elseIfNextReply = false
                     val rule = block.detail.trim()
-                    val split = rule.indexOf(':')
-                    if (split > 0) {
-                        val operator = rule.substring(0, split).trim().lowercase()
-                        val value = rule.substring(split + 1).trim()
-                        val mapped = when (operator) {
-                            "contains" -> "contains" to value
-                            "equals" -> "equals" to value
-                            "startswith" -> "startsWith" to value
+                    val parts = rule.split(':', limit = 3)
+                    if (parts.size >= 2) {
+                        val field = if (parts.size == 3) parts[0].trim().lowercase() else "message"
+                        val operator = if (parts.size == 3) parts[1].trim().lowercase() else parts[0].trim().lowercase()
+                        val value = parts.last().trim()
+                        val allowedFields = setOf("message", "username", "first_name", "last_name", "chat_id", "chat_type", "chat_title", "language_code", "bot_username")
+                        require(field in allowedFields) { "Unknown condition field '$field'." }
+                        val mappedOperator = when (operator) {
+                            "contains" -> "contains"
+                            "equals" -> "equals"
+                            "startswith" -> "startsWith"
                             else -> null
                         }
-                        if (mapped != null) pendingConditions += mapped
+                        if (mappedOperator != null && value.isNotEmpty()) pendingConditions += Triple(field, mappedOperator, value)
                     }
                 }
                 "else_if" -> {
                     elseNextReply = false
                     elseIfNextReply = true
                     val rule = block.detail.trim()
-                    val split = rule.indexOf(':')
-                    require(split > 0) { "Else If requires a condition such as contains:word." }
-                    val operator = rule.substring(0, split).trim().lowercase()
-                    val value = rule.substring(split + 1).trim()
-                    val mapped = when (operator) {
-                        "contains" -> "contains" to value
-                        "equals" -> "equals" to value
-                        "startswith" -> "startsWith" to value
+                    val parts = rule.split(':', limit = 3)
+                    require(parts.size >= 2) { "Else If requires a condition such as contains:word." }
+                    val field = if (parts.size == 3) parts[0].trim().lowercase() else "message"
+                    val operator = if (parts.size == 3) parts[1].trim().lowercase() else parts[0].trim().lowercase()
+                    val value = parts.last().trim()
+                    val allowedFields = setOf("message", "username", "first_name", "last_name", "chat_id", "chat_type", "chat_title", "language_code", "bot_username")
+                    require(field in allowedFields) { "Unknown condition field '$field'." }
+                    val mappedOperator = when (operator) {
+                        "contains" -> "contains"
+                        "equals" -> "equals"
+                        "startswith" -> "startsWith"
                         else -> null
                     }
-                    require(mapped != null && value.isNotEmpty()) { "Invalid Else If condition." }
-                    pendingConditions += mapped
+                    require(mappedOperator != null && value.isNotEmpty()) { "Invalid Else If condition." }
+                    pendingConditions += Triple(field, mappedOperator, value)
                 }
                 "else" -> { elseNextReply = true; elseIfNextReply = false }
                 "reply" -> {
@@ -139,8 +145,8 @@ object ServerApiClient {
                     if (elseIfNextReply) item.put("branch", "else_if")
                     if (pendingConditions.isNotEmpty()) {
                         val conditions = org.json.JSONArray()
-                        pendingConditions.forEach { (operator, value) ->
-                            conditions.put(JSONObject().put("operator", operator).put("value", value))
+                        pendingConditions.forEach { (field, operator, value) ->
+                            conditions.put(JSONObject().put("field", field).put("operator", operator).put("value", value))
                         }
                         item.put("conditions", conditions)
                     }
