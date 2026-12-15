@@ -34,7 +34,12 @@ object FlowEngine {
         else -> false
     }
 
-    fun execute(incomingMessage: String, username: String, blocks: List<FlowBlock>): FlowExecutionResult {
+    fun execute(
+        incomingMessage: String,
+        username: String,
+        blocks: List<FlowBlock>,
+        variables: Map<String, String> = emptyMap()
+    ): FlowExecutionResult {
         if (incomingMessage.isBlank()) return FlowExecutionResult(false, emptyList(), emptyList(), "Incoming message is empty.")
         if (blocks.none { it.kind == "trigger" }) return FlowExecutionResult(false, emptyList(), emptyList(), "Add a trigger block first.")
         val trace = mutableListOf("Trigger: incoming message received.")
@@ -90,7 +95,15 @@ object FlowEngine {
                     } else {
                         trace += if (passed) "Branch reply matched." else "Branch reply skipped."
                     }
-                    if (passed) replies += block.detail.replace("{message}", incomingMessage).replace("{username}", username)
+                    if (passed) {
+                        val values = linkedMapOf("message" to incomingMessage, "username" to username)
+                        variables.forEach { (key, value) ->
+                            if (key.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) values[key] = value
+                        }
+                        var rendered = block.detail
+                        values.forEach { (key, value) -> rendered = rendered.replace("{$key}", value) }
+                        replies += rendered
+                    }
                     pendingRules.clear()
                 }
             }
