@@ -104,12 +104,12 @@ class TelegramPollingService : Service() {
                             ),
                             UserStateStore.load(this, username, update.chatId)
                         )
-                        if (flow.success) UserStateStore.save(this, username, update.chatId, flow.userState)
                         flow.replies.forEach { reply ->
                             if (reply.isNotBlank() && !botWorker.stopped) {
                                 TelegramBotApi.sendMessage(token, update.chatId, reply)
                             }
                         }
+                        if (flow.success) UserStateStore.save(this, username, update.chatId, flow.userState)
                         saveConversation(username, update.chatId, update.username, update.text)
                         offset = maxOf(offset, update.updateId + 1L)
                         prefs.edit().putLong(username.lowercase(), offset).apply()
