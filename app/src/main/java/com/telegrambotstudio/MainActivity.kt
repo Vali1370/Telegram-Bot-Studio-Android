@@ -512,6 +512,12 @@ private fun BotStudioApp() {
                     localBots.forEach { bot ->
                         val key = bot.username.removePrefix("@").lowercase()
                         if (!linked.has(key)) {
+                            if (loadActivePollingBots(context).contains(key)) {
+                                val stop = android.content.Intent(context, TelegramPollingService::class.java)
+                                    .setAction(TelegramPollingService.ACTION_STOP)
+                                    .putExtra(TelegramPollingService.EXTRA_BOT_USERNAME, bot.username)
+                                context.startService(stop)
+                            }
                             val token = BotTokenVault.read(context, bot.username)
                                 ?: throw IllegalStateException("Missing encrypted token for ${bot.username}")
                             val remote = ServerApiClient.registerBot(context, token)
