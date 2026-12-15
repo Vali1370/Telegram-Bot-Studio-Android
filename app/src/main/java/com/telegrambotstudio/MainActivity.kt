@@ -77,9 +77,14 @@ private fun saveBots(context: android.content.Context, bots: List<Bot>) {
         .edit().putString("items", array.toString()).apply()
 }
 
-private fun loadFlowBlocks(context: android.content.Context): List<FlowBlock> = try {
-    val raw = context.getSharedPreferences("bot_studio_flows", android.content.Context.MODE_PRIVATE)
-        .getString("blocks", "[]") ?: "[]"
+private fun flowPreferenceKey(username: String): String =
+    if (username.isBlank()) "blocks" else "bot_" + username.removePrefix("@").lowercase()
+
+private fun loadFlowBlocks(context: android.content.Context, username: String = ""): List<FlowBlock> = try {
+    val prefs = context.getSharedPreferences("bot_studio_flows", android.content.Context.MODE_PRIVATE)
+    val key = flowPreferenceKey(username)
+    val raw = prefs.getString(key, null)
+        ?: prefs.getString("blocks", "[]") ?: "[]"
     val array = org.json.JSONArray(raw)
     (0 until array.length()).map { i ->
         val item = array.getJSONObject(i)
@@ -139,7 +144,7 @@ private fun BotStudioApp() {
                         pollStatus = null
                         showSendMessage = true
                     }
-                    2 -> FlowScreen(isEnglish)
+                    2 -> FlowScreen(isEnglish, bots)
                     else -> SettingsScreen(isEnglish, context, bots)
                 }
             }
@@ -310,7 +315,7 @@ private fun BotStudioApp() {
         }
     }
 }
-@Composable private fun FlowScreen(en: Boolean) {
+@Composable private fun FlowScreen(en: Boolean, bots: List<Bot>) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("bot_studio_flows", android.content.Context.MODE_PRIVATE) }
     val defaults = listOf(
@@ -332,18 +337,35 @@ private fun BotStudioApp() {
             FlowBlock(item.getLong("id"), item.getString("kind"), item.getString("title"), item.getString("detail"))
         }
     } catch (_: Exception) { defaults }
-    var blocks by remember { mutableStateOf(decode(prefs.getString("blocks", "")?.takeIf { it.isNotBlank() } ?: encode(defaults))) }
+    var selectedBotUsername by remember { mutableStateOf(bots.firstOrNull()?.username.orEmpty()) }
+    var showBotPicker by remember { mutableStateOf(false) }
+    var blocks by remember { mutableStateOf(decode(loadFlowBlocks(context, bots.firstOrNull()?.username.orEmpty()).let { encode(it) })) }
+    LaunchedEffect(selectedBotUsername) {
+        blocks = decode(prefs.getString(flowPreferenceKey(selectedBotUsername), null)
+            ?: prefs.getString("blocks", null)?.takeIf { selectedBotUsername.isNotBlank() }
+            ?: encode(defaults))
+    }
     var editing by remember { mutableStateOf<FlowBlock?>(null) }
     var nextId by remember { mutableLongStateOf((blocks.maxOfOrNull { it.id } ?: 0L) + 1L) }
     var previewMessage by remember { mutableStateOf("hello") }
     var previewResult by remember { mutableStateOf<String?>(null) }
     fun save(updated: List<FlowBlock>) {
         blocks = updated
-        prefs.edit().putString("blocks", encode(updated)).apply()
+        prefs.edit().putString(flowPreferenceKey(selectedBotUsername), encode(updated)).apply()
     }
     Column(Modifier.fillMaxSize()) {
         Text(if (en) "Conversation flow" else "جریان مکالمه ربات", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(if (en) "Create and edit your bot's steps" else "مراحل مکالمه ربات را بسازید و ویرایش کنید", color = Muted, fontSize = 13.sp)
+        if (bots.isNotEmpty()) {
+            OutlinedButton(onClick = { showBotPicker = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.SmartToy, null); Spacer(Modifier.width(8.dp))
+                Text((if (en) "Workflow for: " else "گردش‌کار مخصوص: ") +
+                    (bots.firstOrNull { it.username == selectedBotUsername }?.username ?: bots.first().username))
+            }
+        } else {
+            InfoCard(if (en) "General workflow" else "گردش‌کار عمومی",
+                if (en) "Add a bot to create a dedicated workflow for it." else "برای ساخت گردش‌کار اختصاصی، ابتدا یک ربات اضافه کنید.")
+        }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             listOf(
@@ -427,6 +449,20 @@ private fun BotStudioApp() {
         }
         InfoCard(if (en) "Saved on this device" else "ذخیره‌شده روی دستگاه", if (en) "Workflow edits are saved locally. This preview runs the flow engine on-device; it does not yet connect to Telegram or send real messages." else "ویرایش‌ها محلی ذخیره می‌شوند. این پیش‌نمایش موتور گردش کار را روی گوشی اجرا می‌کند؛ هنوز به تلگرام وصل نمی‌شود و پیام واقعی نمی‌فرستد.")
     }
+    if (showBotPicker) AlertDialog(
+        onDismissRequest = { showBotPicker = false },
+        title = { Text(if (en) "Choose a bot" else "انتخاب ربات") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            bots.forEach { bot ->
+                TextButton(onClick = { selectedBotUsername = bot.username; showBotPicker = false },
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text((if (selectedBotUsername == bot.username) "✓ " else "") + bot.name + " · " + bot.username)
+                }
+            }
+        } },
+        confirmButton = { TextButton(onClick = { showBotPicker = false }) { Text(if (en) "Close" else "بستن") } },
+        containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White
+    )
     editing?.let { current ->
         var title by remember(current.id) { mutableStateOf(current.title) }
         var detail by remember(current.id) { mutableStateOf(current.detail) }
@@ -550,9 +586,9 @@ private fun BotStudioApp() {
                 try {
                     val prefs = context.getSharedPreferences("server_bot_links", android.content.Context.MODE_PRIVATE)
                     val linked = org.json.JSONObject(prefs.getString("links", "{}") ?: "{}")
-                    val blocks = loadFlowBlocks(context)
                     var synced = 0
                     localBots.forEach { bot ->
+                        val blocks = loadFlowBlocks(context, bot.username)
                         val key = bot.username.removePrefix("@").lowercase()
                         val remoteId = linked.optString(key, "")
                         if (remoteId.isNotBlank()) {
