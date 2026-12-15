@@ -7,7 +7,8 @@ data class FlowExecutionResult(
     val success: Boolean,
     val replies: List<String>,
     val trace: List<String>,
-    val error: String? = null
+    val error: String? = null,
+    val userState: Map<String, String> = emptyMap()
 ) {
     val reply: String? get() = replies.lastOrNull()
 }
@@ -30,7 +31,7 @@ object FlowEngine {
     }
 
     private fun matches(message: String, rule: Rule, variables: Map<String, String>): Boolean {
-        val actual = if (rule.field == "message") message else variables[rule.field] ?: return false
+        val actual = if (rule.field == "message") message else state[rule.field] ?: variables[rule.field] ?: return false
         return when (rule.operator) {
             "contains" -> actual.contains(rule.expected, ignoreCase = true)
             "equals" -> actual.trim().equals(rule.expected, ignoreCase = true)
@@ -43,11 +44,14 @@ object FlowEngine {
         incomingMessage: String,
         username: String,
         blocks: List<FlowBlock>,
-        variables: Map<String, String> = emptyMap()
+        variables: Map<String, String> = emptyMap(),
+        userState: Map<String, String> = emptyMap()
     ): FlowExecutionResult {
         if (incomingMessage.isBlank()) return FlowExecutionResult(false, emptyList(), emptyList(), "Incoming message is empty.")
         if (blocks.none { it.kind == "trigger" }) return FlowExecutionResult(false, emptyList(), emptyList(), "Add a trigger block first.")
         val trace = mutableListOf("Trigger: incoming message received.")
+        val state = userState.filterKeys { it.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}")) }.toMutableMap()
+        fun templateValues() = linkedMapOf("message" to incomingMessage, "username" to username).apply { putAll(variables); putAll(state) }
         val replies = mutableListOf<String>()
         val pendingRules = mutableListOf<Rule>()
         var lastConditionMatched: Boolean? = null
@@ -55,6 +59,21 @@ object FlowEngine {
         for (block in blocks) {
             when (block.kind) {
                 "trigger" -> Unit
+                "set_variable" -> {
+                    val split = block.detail.indexOf('=')
+                    if (split <= 0) return FlowExecutionResult(false, replies, trace, "Use variable syntax name=value.", state.toMap())
+                    val name = block.detail.substring(0, split).trim()
+                    if (!name.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) {
+                        return FlowExecutionResult(false, replies, trace, "Variable name must use letters, numbers and underscores (max 40).", state.toMap())
+                    }
+                    val rawValue = block.detail.substring(split + 1)
+                    var value = rawValue
+                    templateValues().forEach { (key, replacement) -> value = value.replace("{$key}", replacement) }
+                    if (value.length > 1000) return FlowExecutionResult(false, replies, trace, "Variable value is too long (max 1000).", state.toMap())
+                    state[name] = value
+                    while (state.size > 50) state.remove(state.keys.first())
+                    trace += "Variable '$name' updated."
+                }
                 "condition" -> try {
                     branchReplyGate = null
                     if (pendingRules.isEmpty()) lastConditionMatched = null
@@ -65,7 +84,7 @@ object FlowEngine {
                         trace += "Condition ${block.title}: queued for the next reply (AND)."
                     }
                 } catch (error: IllegalArgumentException) {
-                    return FlowExecutionResult(false, replies, trace, error.message)
+                    return FlowExecutionResult(false, replies, trace, error.message, state.toMap())
                 }
                 "else_if" -> try {
                     val rule = parseRule(block.detail)
@@ -101,10 +120,7 @@ object FlowEngine {
                         trace += if (passed) "Branch reply matched." else "Branch reply skipped."
                     }
                     if (passed) {
-                        val values = linkedMapOf("message" to incomingMessage, "username" to username)
-                        variables.forEach { (key, value) ->
-                            if (key.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) values[key] = value
-                        }
+                        val values = templateValues()
                         var rendered = block.detail
                         values.forEach { (key, value) -> rendered = rendered.replace("{$key}", value) }
                         replies += rendered
@@ -115,6 +131,6 @@ object FlowEngine {
         }
         if (pendingRules.isNotEmpty()) trace += "Warning: condition block(s) at the end have no following reply."
         trace += "Workflow produced ${replies.size} reply message(s)."
-        return FlowExecutionResult(true, replies, trace)
+        return FlowExecutionResult(true, replies, trace, userState = state.toMap())
     }
 }
