@@ -33,7 +33,7 @@ class FlowEngineTest {
 
         assertTrue(result.success)
         assertNull(result.reply)
-        assertTrue(result.trace.any { it.contains("not matched") })
+        assertTrue(result.trace.any { it.contains("not match") })
     }
 
     @Test
