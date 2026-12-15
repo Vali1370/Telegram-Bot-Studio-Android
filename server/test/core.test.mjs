@@ -157,6 +157,27 @@ test("server executes Set Variable blocks and persists isolated state between up
   assert.deepEqual(otherChat.replies, ["{visits}"]);
 });
 
+test("server increment_variable creates, increments and persists bounded counters", () => {
+  const flow = [
+    { type: "increment_variable", name: "visits" },
+    { type: "increment_variable", name: "points", step: 5 },
+    { type: "reply", text: "Visits {visits}; points {points}" }
+  ];
+  const first = executeFlow("hello", flow);
+  assert.deepEqual(first.replies, ["Visits 1; points 5"]);
+  assert.deepEqual(first.state, { visits: "1", points: "5" });
+  const second = executeFlow("again", flow, {}, first.state);
+  assert.deepEqual(second.replies, ["Visits 2; points 10"]);
+  assert.deepEqual(second.state, { visits: "2", points: "10" });
+});
+
+test("server increment_variable ignores invalid steps and prevents integer overflow", () => {
+  const invalid = executeFlow("hello", [{ type: "increment_variable", name: "count", step: 1.5 }]);
+  assert.deepEqual(invalid.state, {});
+  const overflow = executeFlow("hello", [{ type: "increment_variable", name: "count", step: 1 }], {}, { count: "2147483647" });
+  assert.deepEqual(overflow.state, { count: "2147483647" });
+});
+
 test("server Set Variable validates names and bounds state", () => {
   const result = executeFlow("hello", [
     { type: "set_variable", name: "invalid-name", value: "x" },
