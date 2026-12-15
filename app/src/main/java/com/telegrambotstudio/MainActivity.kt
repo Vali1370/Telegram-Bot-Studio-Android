@@ -367,6 +367,11 @@ private fun BotStudioApp() {
         Text(if (en) "Conversation flow" else "جریان مکالمه ربات", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(if (en) "Create and edit your bot's steps" else "مراحل مکالمه ربات را بسازید و ویرایش کنید", color = Muted, fontSize = 13.sp)
         InfoCard(
+            if (en) "Dynamic reply variables" else "متغیرهای پاسخ پویا",
+            if (en) "Use {message}, {username}, {first_name}, {last_name}, {chat_id}, {chat_type}, {chat_title}, {language_code}, and {bot_username} in any Reply. Values are filled from the real Telegram message when the bot runs."
+            else "در متن هر پاسخ از {message}، {username}، {first_name}، {last_name}، {chat_id}، {chat_type}، {chat_title}، {language_code} و {bot_username} استفاده کنید. هنگام اجرای ربات، مقدارها از پیام واقعی تلگرام پر می‌شوند."
+        )
+        InfoCard(
             if (en) "Condition rules" else "راهنمای شرط‌ها",
             if (en) "Use contains:word, equals:word or startsWith:word. Consecutive Condition blocks combine with AND. After an If reply, add Else If with another rule; only the first matching branch runs. Else is the fallback. Multiple replies inside a selected branch are all sent."
             else "از contains:متن یا equals:متن یا startsWith:متن استفاده کنید. شرط‌های پشت‌سرهم با AND ترکیب می‌شوند. پس از پاسخ شاخه If می‌توانید Else If با شرط دیگری اضافه کنید؛ فقط اولین شاخهٔ منطبق اجرا می‌شود. Else مسیر جایگزین است. همهٔ پاسخ‌های داخل شاخهٔ انتخاب‌شده ارسال می‌شوند."
@@ -454,7 +459,11 @@ private fun BotStudioApp() {
         OutlinedTextField(value = previewMessage, onValueChange = { previewMessage = it; previewResult = null },
             modifier = Modifier.fillMaxWidth(), label = { Text(if (en) "Sample incoming message" else "پیام ورودی آزمایشی") }, singleLine = true)
         Button(onClick = {
-            val result = FlowEngine.execute(previewMessage, "test_user", blocks)
+            val result = FlowEngine.execute(previewMessage, "test_user", blocks, mapOf(
+                "first_name" to "Test", "last_name" to "User", "chat_id" to "123456789",
+                "chat_type" to "private", "chat_title" to "", "language_code" to "en",
+                "bot_username" to "sample_bot"
+            ))
             previewResult = buildString {
                 append(if (result.success) (if (en) "Workflow completed" else "اجرای آزمایشی تمام شد") else (if (en) "Workflow error" else "خطای گردش کار"))
                 result.replies.forEachIndexed { index, reply ->
