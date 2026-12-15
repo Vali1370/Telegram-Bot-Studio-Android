@@ -98,6 +98,7 @@ object ServerApiClient {
         blocks.forEach { block ->
             when (block.kind) {
                 "condition" -> {
+                    elseNextReply = false
                     val rule = block.detail.trim()
                     val split = rule.indexOf(':')
                     if (split > 0) {
@@ -125,7 +126,6 @@ object ServerApiClient {
                     }
                     flow.put(item)
                     pendingConditions.clear()
-                    elseNextReply = false
                 }
             }
         }
