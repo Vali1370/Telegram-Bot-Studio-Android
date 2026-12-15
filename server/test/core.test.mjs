@@ -97,3 +97,26 @@ test("flow executes Else reply only when the previous condition fails", () => {
   assert.deepEqual(buildReplies("hello there", flow), ["Greeting"]);
   assert.deepEqual(buildReplies("goodbye", flow), ["Fallback", "Please try again"]);
 });
+
+
+test("flow executes only the first matching If / Else If / Else branch", () => {
+  const flow = [
+    { type: "reply", conditions: [{ operator: "contains", value: "hello" }], text: "If greeting" },
+    { type: "reply", branch: "else_if", conditions: [{ operator: "contains", value: "price" }], text: "Else If price" },
+    { type: "reply", branch: "else_if", text: "Second reply in price branch" },
+    { type: "reply", branch: "else_if", conditions: [{ operator: "contains", value: "help" }], text: "Else If help" },
+    { type: "reply", branch: "else", text: "Fallback" }
+  ];
+  assert.deepEqual(buildReplies("hello price", flow), ["If greeting"]);
+  assert.deepEqual(buildReplies("what is the price?", flow), ["Else If price", "Second reply in price branch"]);
+  assert.deepEqual(buildReplies("need help", flow), ["Else If help"]);
+  assert.deepEqual(buildReplies("goodbye", flow), ["Fallback"]);
+});
+
+test("Else If without a previous failed If branch is not selected", () => {
+  const flow = [
+    { type: "reply", text: "Default unrelated reply" },
+    { type: "reply", branch: "else_if", conditions: [{ operator: "contains", value: "hello" }], text: "Must not run" }
+  ];
+  assert.deepEqual(buildReplies("hello", flow), ["Default unrelated reply"]);
+});
