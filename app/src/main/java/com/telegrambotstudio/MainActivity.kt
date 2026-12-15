@@ -94,6 +94,7 @@ private fun BotStudioApp() {
     var sendingMessage by remember { mutableStateOf(false) }
     var sendStatus by remember { mutableStateOf<String?>(null) }
     var polling by remember { mutableStateOf(false) }
+    var backgroundServiceRunning by remember { mutableStateOf(false) }
     var pollStatus by remember { mutableStateOf<String?>(null) }
     val pollRunning = remember { AtomicBoolean(false) }
     var botName by remember { mutableStateOf("") }
@@ -180,7 +181,7 @@ private fun BotStudioApp() {
         )
         if (showSendMessage && selectedBot != null) {
             AlertDialog(
-                onDismissRequest = { if (!sendingMessage) { pollRunning.set(false); polling = false; showSendMessage = false } },
+                onDismissRequest = { if (!sendingMessage) { showSendMessage = false } },
                 title = { Text(if (isEnglish) "Send a test message" else "ارسال پیام آزمایشی") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -207,49 +208,25 @@ private fun BotStudioApp() {
                         Text(if (isEnglish) "Receive messages and run the saved visual flow" else "دریافت پیام‌ها و اجرای گردش کار ذخیره‌شده", color = Color.White, fontSize = 12.sp)
                         pollStatus?.let { Text(it, color = Muted, fontSize = 11.sp) }
                         OutlinedButton(onClick = {
-                            if (pollRunning.get()) {
-                                pollRunning.set(false)
+                            val bot = selectedBot ?: return@OutlinedButton
+                            val serviceIntent = android.content.Intent(context, TelegramPollingService::class.java)
+                            if (backgroundServiceRunning) {
+                                serviceIntent.action = TelegramPollingService.ACTION_STOP
+                                context.startService(serviceIntent)
+                                backgroundServiceRunning = false
                                 polling = false
+                                pollStatus = if (isEnglish) "Background receiving stopped." else "دریافت پس‌زمینه متوقف شد."
                             } else {
-                                val bot = selectedBot ?: return@OutlinedButton
-                                pollRunning.set(true)
-                                polling = true
-                                pollStatus = if (isEnglish) "Listening for messages..." else "در انتظار پیام..."
-                                Thread {
-                                    try {
-                                        val token = BotTokenVault.read(context, bot.username)
-                                            ?: throw IllegalStateException("Stored token not found. Add this bot again.")
-                                        var offset = 0L
-                                        while (pollRunning.get()) {
-                                            val updates = TelegramBotApi.getUpdates(token, offset, 10)
-                                            for (update in updates) {
-                                                offset = maxOf(offset, update.updateId + 1L)
-                                                val flow = FlowEngine.execute(update.text, update.username, loadFlowBlocks(context))
-                                                val reply = flow.reply
-                                                if (!reply.isNullOrBlank()) TelegramBotApi.sendMessage(token, update.chatId, reply)
-                                                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                                    val contact = ChatContact(bot.username, update.chatId, update.username, update.text.take(120))
-                                                    recentChats = (listOf(contact) + recentChats.filterNot {
-                                                        it.botUsername.equals(bot.username, true) && it.chatId == update.chatId
-                                                    }).take(100)
-                                                    saveRecentChats(context, recentChats)
-                                                    pollStatus = if (!reply.isNullOrBlank()) {
-                                                        if (isEnglish) "Message received; automatic reply sent." else "پیام دریافت شد؛ پاسخ خودکار ارسال شد."
-                                                    } else {
-                                                        if (isEnglish) "Message received; no workflow reply." else "پیام دریافت شد؛ گردش کار پاسخی نداشت."
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    } catch (error: Exception) {
-                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                            pollStatus = error.message ?: "Telegram polling failed."
-                                        }
-                                    } finally {
-                                        pollRunning.set(false)
-                                        android.os.Handler(android.os.Looper.getMainLooper()).post { polling = false }
-                                    }
-                                }.start()
+                                serviceIntent.action = TelegramPollingService.ACTION_START
+                                serviceIntent.putExtra(TelegramPollingService.EXTRA_BOT_USERNAME, bot.username)
+                                try {
+                                    context.startForegroundService(serviceIntent)
+                                    backgroundServiceRunning = true
+                                    polling = true
+                                    pollStatus = if (isEnglish) "Background service started. Keep its notification visible." else "سرویس پس‌زمینه شروع شد؛ اعلان آن را فعال نگه دارید."
+                                } catch (error: Exception) {
+                                    pollStatus = error.message ?: "Could not start background service."
+                                }
                             }
                         }, modifier = Modifier.fillMaxWidth()) {
                             Icon(if (polling) Icons.Default.Stop else Icons.Default.PlayArrow, null)
@@ -284,7 +261,7 @@ private fun BotStudioApp() {
                         else Text(if (isEnglish) "Send" else "ارسال")
                     }
                 },
-                dismissButton = { TextButton(enabled = !sendingMessage, onClick = { pollRunning.set(false); polling = false; showSendMessage = false }) { Text(if (isEnglish) "Close" else "بستن") } },
+                dismissButton = { TextButton(enabled = !sendingMessage, onClick = { showSendMessage = false }) { Text(if (isEnglish) "Close" else "بستن") } },
                 containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White
             )
         }
