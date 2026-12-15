@@ -146,4 +146,31 @@ class FlowEngineTest {
         )
     }
 
+
+    @Test
+    fun incrementVariableCreatesAndUpdatesPersistentIntegerCounters() {
+        val blocks = listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "increment_variable", "Visits", "visits"),
+            FlowBlock(3, "increment_variable", "Points", "points=5"),
+            FlowBlock(4, "reply", "Show counters", "Visits {visits}; points {points}")
+        )
+        val first = FlowEngine.execute("hello", "alex", blocks)
+        assertEquals(listOf("Visits 1; points 5"), first.replies)
+        assertEquals(mapOf("visits" to "1", "points" to "5"), first.userState)
+        val second = FlowEngine.execute("again", "alex", blocks, userState = first.userState)
+        assertEquals(listOf("Visits 2; points 10"), second.replies)
+    }
+
+    @Test
+    fun incrementVariableRejectsInvalidStepsAndProtectsAgainstOverflow() {
+        val invalid = FlowEngine.execute("hello", "alex", listOf(
+            FlowBlock(1, "trigger", "Incoming", ""), FlowBlock(2, "increment_variable", "Bad", "count=1.5")
+        ))
+        assertFalse(invalid.success)
+        val overflow = FlowEngine.execute("hello", "alex", listOf(
+            FlowBlock(1, "trigger", "Incoming", ""), FlowBlock(2, "increment_variable", "Overflow", "count=1")
+        ), userState = mapOf("count" to "2147483647"))
+        assertFalse(overflow.success)
+    }
 }
