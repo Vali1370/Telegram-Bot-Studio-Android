@@ -26,11 +26,14 @@ export function buildReplies(text, flow, variables = {}) {
     ];
     const conditionsMatch = () => conditions.length > 0 && conditions.every(condition => {
       if (!condition || typeof condition.value !== "string") return false;
+      const field = condition.field || "message";
+      const actual = field === "message" ? text : variables?.[field];
+      if (typeof actual !== "string") return false;
       const expected = condition.value.toLocaleLowerCase();
       switch (condition.operator) {
-        case "contains": return text.toLocaleLowerCase().includes(expected);
-        case "equals": return text.trim().toLocaleLowerCase() === expected;
-        case "startsWith": return text.trim().toLocaleLowerCase().startsWith(expected);
+        case "contains": return actual.toLocaleLowerCase().includes(expected);
+        case "equals": return actual.trim().toLocaleLowerCase() === expected;
+        case "startsWith": return actual.trim().toLocaleLowerCase().startsWith(expected);
         default: return false;
       }
     });
