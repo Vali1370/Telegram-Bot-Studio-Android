@@ -16,7 +16,17 @@ import javax.crypto.spec.GCMParameterSpec
 
 data class TelegramBotIdentity(val firstName: String, val username: String)
 
-data class TelegramIncomingMessage(val updateId: Long, val chatId: String, val text: String, val username: String)
+data class TelegramIncomingMessage(
+    val updateId: Long,
+    val chatId: String,
+    val text: String,
+    val username: String,
+    val firstName: String = "",
+    val lastName: String = "",
+    val languageCode: String = "",
+    val chatType: String = "",
+    val chatTitle: String = ""
+)
 
 object BotTokenVault {
     private const val PREFS = "secure_bot_tokens"
@@ -107,8 +117,16 @@ object TelegramBotApi {
             val text = message.optString("text")
             val chat = message.optJSONObject("chat") ?: return@mapNotNull null
             if (text.isBlank()) return@mapNotNull null
-            TelegramIncomingMessage(update.optLong("update_id", 0L), chat.optLong("id").toString(), text,
-                message.optJSONObject("from")?.optString("username").orEmpty())
+            val from = message.optJSONObject("from")
+            TelegramIncomingMessage(
+                update.optLong("update_id", 0L), chat.optLong("id").toString(), text,
+                from?.optString("username").orEmpty(),
+                from?.optString("first_name").orEmpty(),
+                from?.optString("last_name").orEmpty(),
+                from?.optString("language_code").orEmpty(),
+                chat.optString("type"),
+                chat.optString("title")
+            )
         }
     }
 
