@@ -69,7 +69,7 @@ object FlowEngine {
                     if (elseNextReply && lastConditionMatched == null) {
                         trace += "Else branch skipped: no previous condition result."
                     } else {
-                        trace += if (passed) "Reply block matched." else "Reply block skipped: branch condition did not match."
+                        trace += if (passed) "Reply block matched." else "Reply block skipped: condition not matched."
                     }
                     if (passed) replies += block.detail.replace("{message}", incomingMessage).replace("{username}", username)
                     if (hasConditions && !elseNextReply) lastConditionMatched = passed
