@@ -98,6 +98,7 @@ private fun BotStudioApp() {
     var isEnglish by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAdd by remember { mutableStateOf(false) }
+    var botPendingDeletion by remember { mutableStateOf<Bot?>(null) }
     var selectedBot by remember { mutableStateOf<Bot?>(null) }
     var showSendMessage by remember { mutableStateOf(false) }
     var chatId by remember { mutableStateOf("") }
@@ -135,7 +136,7 @@ private fun BotStudioApp() {
                 }
                 when (selectedTab) {
                     0 -> HomeScreen(isEnglish, bots.size, { showAdd = true }, { selectedTab = 2 })
-                    1 -> BotsScreen(isEnglish, bots, { showAdd = true }) { bot ->
+                    1 -> BotsScreen(isEnglish, bots, { showAdd = true }, { botPendingDeletion = it }) { bot ->
                         selectedBot = bot
                         activePollingBots = loadActivePollingBots(context)
                         chatId = ""
@@ -189,6 +190,35 @@ private fun BotStudioApp() {
             dismissButton = { TextButton(enabled = !connecting, onClick = { showAdd = false; botToken = ""; connectionMessage = null }) { Text(if (isEnglish) "Cancel" else "انصراف") } },
             containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White
         )
+        botPendingDeletion?.let { bot ->
+            AlertDialog(
+                onDismissRequest = { botPendingDeletion = null },
+                title = { Text(if (isEnglish) "Delete bot?" else "حذف ربات؟") },
+                text = { Text(if (isEnglish)
+                    "This removes the bot from this app, deletes its locally stored encrypted token and workflow, and stops its on-device receiver. It does not delete the bot from Telegram."
+                    else "این کار ربات را از برنامه حذف می‌کند، توکن رمزگذاری‌شده و گردش‌کار محلی آن را پاک می‌کند و دریافت پیام روی گوشی را متوقف می‌کند. خود ربات در تلگرام حذف نخواهد شد.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val key = bot.username.removePrefix("@").lowercase()
+                        val stopIntent = android.content.Intent(context, TelegramPollingService::class.java).apply {
+                            action = TelegramPollingService.ACTION_STOP
+                            putExtra(TelegramPollingService.EXTRA_BOT_USERNAME, bot.username)
+                        }
+                        try { context.startService(stopIntent) } catch (_: Exception) {}
+                        BotTokenVault.delete(context, bot.username)
+                        context.getSharedPreferences("bot_studio_flows", android.content.Context.MODE_PRIVATE)
+                            .edit().remove(flowPreferenceKey(bot.username)).apply()
+                        bots = bots.filterNot { it.username.equals(bot.username, true) }
+                        recentChats = recentChats.filterNot { it.botUsername.equals(bot.username, true) }
+                        saveRecentChats(context, recentChats)
+                        activePollingBots = activePollingBots - key
+                        botPendingDeletion = null
+                    }) { Text(if (isEnglish) "Delete" else "حذف", color = Color(0xFFE57373)) }
+                },
+                dismissButton = { TextButton(onClick = { botPendingDeletion = null }) { Text(if (isEnglish) "Cancel" else "انصراف") } },
+                containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White
+            )
+        }
         if (showSendMessage && selectedBot != null) {
             AlertDialog(
                 onDismissRequest = { if (!sendingMessage) { showSendMessage = false } },
@@ -300,7 +330,7 @@ private fun BotStudioApp() {
     InfoCard(if (en) "On-device execution" else "اجرای محلی", if (en) "Runs while Android allows the background service." else "تا زمانی که اندروید اجازه اجرای سرویس پس‌زمینه را بدهد فعال می‌ماند.")
     InfoCard(if (en) "Server execution" else "اجرای سروری", if (en) "Designed for always-on webhook or polling deployment." else "برای اجرای دائمی با وب‌هوک یا پولینگ روی سرور طراحی می‌شود.")
 }
-@Composable private fun BotsScreen(en: Boolean, bots: List<Bot>, add: () -> Unit, openBot: (Bot) -> Unit) {
+@Composable private fun BotsScreen(en: Boolean, bots: List<Bot>, add: () -> Unit, deleteBot: (Bot) -> Unit, openBot: (Bot) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(if (en) "Manage bots" else "مدیریت ربات‌ها", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         Button(onClick = add) { Icon(Icons.Default.Add, null); Text(if (en) "Add" else "افزودن") }
@@ -312,6 +342,9 @@ private fun BotStudioApp() {
             Icon(Icons.Default.SmartToy, null, tint = Accent, modifier = Modifier.size(28.dp)); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) { Text(bot.name, color = Color.White, fontWeight = FontWeight.Bold); Text(bot.username, color = Muted, fontSize = 12.sp) }
             Icon(Icons.Default.Send, contentDescription = if (en) "Send message" else "ارسال پیام", tint = Accent, modifier = Modifier.size(18.dp))
+            IconButton(onClick = { deleteBot(bot) }) {
+                Icon(Icons.Default.Delete, contentDescription = if (en) "Delete bot" else "حذف ربات", tint = Color(0xFFE57373))
+            }
         }
     }
 }
