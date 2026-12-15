@@ -167,6 +167,53 @@ private fun BotStudioApp() {
                         OutlinedTextField(outgoingMessage, { outgoingMessage = it }, label = { Text(if (isEnglish) "Message" else "متن پیام") }, minLines = 2)
                         Text(if (isEnglish) "The user must first start the bot or add it to a group. Obtain the chat ID from an incoming update." else "کاربر باید ابتدا به ربات پیام بدهد یا ربات را به گروه اضافه کند. شناسه گفتگو را از پیام دریافتی ربات به دست آورید.", color = Muted, fontSize = 11.sp)
                         sendStatus?.let { Text(it, color = if (it.startsWith("✓")) Color(0xFF81C784) else Color(0xFFFF8A80), fontSize = 12.sp) }
+                        Text(if (isEnglish) "Receive messages and run the saved visual flow" else "دریافت پیام‌ها و اجرای گردش کار ذخیره‌شده", color = Color.White, fontSize = 12.sp)
+                        pollStatus?.let { Text(it, color = Muted, fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            if (pollRunning.get()) {
+                                pollRunning.set(false)
+                                polling = false
+                            } else {
+                                val bot = selectedBot ?: return@OutlinedButton
+                                pollRunning.set(true)
+                                polling = true
+                                pollStatus = if (isEnglish) "Listening for messages..." else "در انتظار پیام..."
+                                Thread {
+                                    try {
+                                        val token = BotTokenVault.read(context, bot.username)
+                                            ?: throw IllegalStateException("Stored token not found. Add this bot again.")
+                                        var offset = 0L
+                                        while (pollRunning.get()) {
+                                            val updates = TelegramBotApi.getUpdates(token, offset, 10)
+                                            for (update in updates) {
+                                                offset = maxOf(offset, update.updateId + 1L)
+                                                val flow = FlowEngine.execute(update.text, update.username, loadFlowBlocks(context))
+                                                val reply = flow.reply
+                                                if (!reply.isNullOrBlank()) TelegramBotApi.sendMessage(token, update.chatId, reply)
+                                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                    pollStatus = if (!reply.isNullOrBlank()) {
+                                                        if (isEnglish) "Message received; automatic reply sent." else "پیام دریافت شد؛ پاسخ خودکار ارسال شد."
+                                                    } else {
+                                                        if (isEnglish) "Message received; no workflow reply." else "پیام دریافت شد؛ گردش کار پاسخی نداشت."
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } catch (error: Exception) {
+                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                            pollStatus = error.message ?: "Telegram polling failed."
+                                        }
+                                    } finally {
+                                        pollRunning.set(false)
+                                        android.os.Handler(android.os.Looper.getMainLooper()).post { polling = false }
+                                    }
+                                }.start()
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Icon(if (polling) Icons.Default.Stop else Icons.Default.PlayArrow, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (polling) (if (isEnglish) "Stop receiving" else "توقف دریافت") else (if (isEnglish) "Start receiving" else "شروع دریافت"))
+                        }
                     }
                 },
                 confirmButton = {
