@@ -444,6 +444,8 @@ private fun BotStudioApp() {
                         "else" -> if (en) "Else branch" else "شاخه در غیر این صورت"
                         "set_variable" -> if (en) "Set variable" else "تنظیم متغیر"
                         "increment_variable" -> if (en) "Increment counter" else "افزایش شمارنده"
+                        "reset_variable" -> if (en) "Reset variable" else "صفر کردن متغیر"
+                        "delete_variable" -> if (en) "Delete variable" else "حذف متغیر"
                         else -> if (en) "Send a reply" else "ارسال پاسخ"
                     }
                     val detail = when (kind) {
@@ -453,12 +455,30 @@ private fun BotStudioApp() {
                         "else" -> if (en) "Run the next reply when all previous conditions fail" else "پاسخ بعدی را وقتی همه شرط‌های قبلی برقرار نیستند اجرا می‌کند"
                         "set_variable" -> if (en) "Set a persistent value: name=value" else "ذخیره یک مقدار ماندگار: name=value"
                         "increment_variable" -> if (en) "Increase a saved integer counter: name or name=step (default 1)" else "افزایش شمارنده عددی ذخیره‌شده: name یا name=step (پیش‌فرض ۱)"
+                        "reset_variable" -> if (en) "Set an existing or new variable to 0; enter its name" else "متغیر را صفر می‌کند؛ فقط نام آن را وارد کنید"
+                        "delete_variable" -> if (en) "Remove a variable from this user's saved state" else "متغیر را از وضعیت ذخیره‌شده این کاربر حذف می‌کند"
                         else -> if (en) "Send a text response to the user" else "یک پاسخ متنی برای کاربر می‌فرستد"
                     }
                     save(blocks + FlowBlock(nextId++, kind, title, detail))
                 }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) {
                     Text(label, fontSize = 11.sp, maxLines = 1)
                 }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf(
+                Triple("reset_variable", if (en) "+ Reset variable" else "+ صفرکردن متغیر", Color(0xFF64B5F6)),
+                Triple("delete_variable", if (en) "+ Delete variable" else "+ حذف متغیر", Color(0xFFE57373))
+            ).forEach { (kind, label, _) ->
+                OutlinedButton(onClick = {
+                    val title = if (kind == "reset_variable") {
+                        if (en) "Reset variable" else "صفر کردن متغیر"
+                    } else if (en) "Delete variable" else "حذف متغیر"
+                    val detail = if (kind == "reset_variable") {
+                        if (en) "Enter variable name to set it to 0" else "نام متغیر را وارد کنید تا مقدار آن صفر شود"
+                    } else if (en) "Enter variable name to remove it" else "نام متغیر را وارد کنید تا حذف شود"
+                    save(blocks + FlowBlock(nextId++, kind, title, detail))
+                }, modifier = Modifier.weight(1f)) { Text(label, fontSize = 11.sp, maxLines = 1) }
             }
         }
         Spacer(Modifier.height(12.dp))
