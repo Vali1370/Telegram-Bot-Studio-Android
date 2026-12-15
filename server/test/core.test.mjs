@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sha256, verifySecret, buildReply } from "../src/core.mjs";
+import { sha256, verifySecret, buildReply, claimWebhookUpdate, releaseWebhookUpdate } from "../src/core.mjs";
 
 test("webhook secret is checked using its SHA-256 digest", () => {
   const digest = sha256("a-long-random-secret");
@@ -10,9 +10,7 @@ test("webhook secret is checked using its SHA-256 digest", () => {
 });
 
 test("flow returns matching reply and substitutes incoming message", () => {
-  const flow = [
-    { type: "reply", contains: "hello", text: "Hi! You said: {message}" }
-  ];
+  const flow = [{ type: "reply", contains: "hello", text: "Hi! You said: {message}" }];
   assert.equal(buildReply("hello bot", flow), "Hi! You said: hello bot");
   assert.equal(buildReply("goodbye", flow), null);
 });
@@ -27,27 +25,33 @@ test("flow supports equals and startsWith conditions", () => {
   assert.equal(buildReply("goodbye", [{ type: "reply", equals: "hello", text: "No" }]), null);
 });
 
-
-test("webhook update claims are atomic and duplicates are rejected", async () => {
-  let inserted = false;
+test("webhook claims reject active and processed duplicates but can reclaim stale pending updates", async () => {
+  const sqlCalls = [];
+  let mode = "new";
   const db = {
     async query(sql, params) {
-      assert.match(sql, /ON CONFLICT\(bot_id, update_id\) DO NOTHING RETURNING update_id/);
+      sqlCalls.push({ sql, params });
+      assert.match(sql, /ON CONFLICT\(bot_id, update_id\) DO UPDATE/);
+      assert.match(sql, /processed_at IS NULL/);
+      assert.match(sql, /received_at < NOW\(\) - INTERVAL '10 minutes'/);
+      assert.match(sql, /RETURNING update_id/);
       assert.deepEqual(params, ["bot-1", 42]);
-      if (inserted) return { rowCount: 0, rows: [] };
-      inserted = true;
-      return { rowCount: 1, rows: [{ update_id: 42 }] };
+      return { rowCount: mode === "new" || mode === "stale" ? 1 : 0, rows: [] };
     }
   };
-  const { claimWebhookUpdate } = await import("../src/core.mjs");
   assert.equal(await claimWebhookUpdate(db, "bot-1", 42), true);
+  mode = "active";
   assert.equal(await claimWebhookUpdate(db, "bot-1", 42), false);
+  mode = "processed";
+  assert.equal(await claimWebhookUpdate(db, "bot-1", 42), false);
+  mode = "stale";
+  assert.equal(await claimWebhookUpdate(db, "bot-1", 42), true);
+  assert.equal(sqlCalls.length, 4);
 });
 
 test("failed webhook processing can release its update claim for retry", async () => {
   const calls = [];
   const db = { async query(sql, params) { calls.push({ sql, params }); return { rowCount: 1 }; } };
-  const { releaseWebhookUpdate } = await import("../src/core.mjs");
   await releaseWebhookUpdate(db, "bot-2", 99);
   assert.match(calls[0].sql, /DELETE FROM telegram_updates/);
   assert.deepEqual(calls[0].params, ["bot-2", 99]);
