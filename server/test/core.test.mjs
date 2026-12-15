@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sha256, verifySecret, buildReply, claimWebhookUpdate, releaseWebhookUpdate } from "../src/core.mjs";
+import { sha256, verifySecret, buildReply, buildReplies, claimWebhookUpdate, releaseWebhookUpdate } from "../src/core.mjs";
 
 test("webhook secret is checked using its SHA-256 digest", () => {
   const digest = sha256("a-long-random-secret");
@@ -72,7 +72,6 @@ test("flow evaluates multiple AND conditions and returns every matching reply", 
     ], text: "Not matched" },
     { type: "reply", text: "Default" }
   ];
-  const { buildReplies } = await import("../src/core.mjs");
   assert.deepEqual(buildReplies("hello bot", flow), ["First hello bot", "Second", "Default"]);
   assert.deepEqual(buildReplies("hello", [
     { type: "reply", conditions: [
@@ -86,4 +85,14 @@ test("flow evaluates multiple AND conditions and returns every matching reply", 
       { operator: "equals", value: "hello" }
     ], text: "Must not match" }
   ]), []);
+});
+
+
+test("flow executes Else reply only when the previous condition fails", () => {
+  const flow = [
+    { type: "reply", conditions: [{ operator: "contains", value: "hello" }], text: "Greeting" },
+    { type: "reply", branch: "else", text: "Fallback" }
+  ];
+  assert.deepEqual(buildReplies("hello there", flow), ["Greeting"]);
+  assert.deepEqual(buildReplies("goodbye", flow), ["Fallback"]);
 });
