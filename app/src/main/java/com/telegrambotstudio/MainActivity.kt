@@ -158,7 +158,7 @@ private fun BotStudioApp() {
         )
         if (showSendMessage && selectedBot != null) {
             AlertDialog(
-                onDismissRequest = { if (!sendingMessage) showSendMessage = false },
+                onDismissRequest = { if (!sendingMessage) { pollRunning.set(false); polling = false; showSendMessage = false } },
                 title = { Text(if (isEnglish) "Send a test message" else "ارسال پیام آزمایشی") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -242,7 +242,7 @@ private fun BotStudioApp() {
                         else Text(if (isEnglish) "Send" else "ارسال")
                     }
                 },
-                dismissButton = { TextButton(enabled = !sendingMessage, onClick = { showSendMessage = false }) { Text(if (isEnglish) "Close" else "بستن") } },
+                dismissButton = { TextButton(enabled = !sendingMessage, onClick = { pollRunning.set(false); polling = false; showSendMessage = false }) { Text(if (isEnglish) "Close" else "بستن") } },
                 containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White
             )
         }
