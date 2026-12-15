@@ -62,7 +62,7 @@ export function buildReplies(text, flow, variables = {}) {
     }
     if (matches) {
       const values = { message: text, ...(variables && typeof variables === "object" ? variables : {}) };
-      const rendered = step.text.replace(/\\{([A-Za-z_][A-Za-z0-9_]{0,39})\\}/g, (token, key) =>
+      const rendered = step.text.replace(/\{([A-Za-z_][A-Za-z0-9_]{0,39})\}/g, (token, key) =>
         Object.prototype.hasOwnProperty.call(values, key) && values[key] != null ? String(values[key]) : token
       );
       replies.push(rendered);
