@@ -90,8 +90,11 @@ class TelegramPollingService : Service() {
                     for (update in updates) {
                         if (botWorker.stopped || currentWorker.isInterrupted) break
                         val flow = FlowEngine.execute(update.text, update.username, loadFlowBlocks(username))
-                        val reply = flow.reply
-                        if (!reply.isNullOrBlank()) TelegramBotApi.sendMessage(token, update.chatId, reply)
+                        flow.replies.forEach { reply ->
+                            if (reply.isNotBlank() && !botWorker.stopped) {
+                                TelegramBotApi.sendMessage(token, update.chatId, reply)
+                            }
+                        }
                         saveConversation(username, update.chatId, update.username, update.text)
                         offset = maxOf(offset, update.updateId + 1L)
                         prefs.edit().putLong(username.lowercase(), offset).apply()
