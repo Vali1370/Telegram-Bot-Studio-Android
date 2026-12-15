@@ -140,7 +140,7 @@ private fun BotStudioApp() {
                         showSendMessage = true
                     }
                     2 -> FlowScreen(isEnglish)
-                    else -> SettingsScreen(isEnglish, context)
+                    else -> SettingsScreen(isEnglish, context, bots)
                 }
             }
         }
@@ -450,7 +450,7 @@ private fun BotStudioApp() {
         )
     }
 }
-@Composable private fun SettingsScreen(en: Boolean, context: android.content.Context) {
+@Composable private fun SettingsScreen(en: Boolean, context: android.content.Context, localBots: List<Bot>) {
     var baseUrl by remember { mutableStateOf(ServerConfigVault.baseUrl(context)) }
     var apiKey by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
@@ -500,6 +500,42 @@ private fun BotStudioApp() {
         OutlinedButton(onClick = {
             ServerConfigVault.clear(context); baseUrl = ""; apiKey = ""; status = if (en) "Server credentials cleared." else "اطلاعات اتصال پاک شد."; remoteCount = -1
         }, modifier = Modifier.fillMaxWidth()) { Text(if (en) "Forget server credentials" else "پاک‌کردن اطلاعات سرور") }
+    }
+    if (ServerConfigVault.baseUrl(context).isNotBlank() && localBots.isNotEmpty()) {
+        OutlinedButton(enabled = !busy, onClick = {
+            busy = true; status = null
+            Thread {
+                try {
+                    val prefs = context.getSharedPreferences("server_bot_links", android.content.Context.MODE_PRIVATE)
+                    val linked = org.json.JSONObject(prefs.getString("links", "{}") ?: "{}")
+                    var added = 0
+                    localBots.forEach { bot ->
+                        val key = bot.username.removePrefix("@").lowercase()
+                        if (!linked.has(key)) {
+                            val token = BotTokenVault.read(context, bot.username)
+                                ?: throw IllegalStateException("Missing encrypted token for ${bot.username}")
+                            val remote = ServerApiClient.registerBot(context, token)
+                            linked.put(key, remote.id)
+                            prefs.edit().putString("links", linked.toString()).apply()
+                            added++
+                        }
+                    }
+                    val total = ServerApiClient.listBots(context).size
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        remoteCount = total
+                        status = if (en) "Registered $added bot(s). Server total: $total" else "$added ربات ثبت شد؛ مجموع ربات‌های سرور: $total"
+                        busy = false
+                    }
+                } catch (e: Exception) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        status = e.message ?: (if (en) "Bot registration failed." else "ثبت ربات ناموفق بود.")
+                        busy = false
+                    }
+                }
+            }.start()
+        }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (en) "Register local bots on server" else "ثبت ربات‌های محلی روی سرور")
+        }
     }
     status?.let { Text(it, color = if (remoteCount >= 0) Color(0xFF81C784) else Color(0xFFFF8A80), fontSize = 12.sp) }
     InfoCard(if (en) "Security" else "امنیت", if (en) "Bot tokens are encrypted with Android Keystore. Server admin key is also encrypted locally." else "توکن ربات‌ها و کلید مدیریتی سرور با Android Keystore رمزگذاری می‌شوند.")
