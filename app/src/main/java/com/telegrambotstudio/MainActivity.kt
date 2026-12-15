@@ -368,8 +368,8 @@ private fun BotStudioApp() {
         Text(if (en) "Create and edit your bot's steps" else "مراحل مکالمه ربات را بسازید و ویرایش کنید", color = Muted, fontSize = 13.sp)
         InfoCard(
             if (en) "Condition rules" else "راهنمای شرط‌ها",
-            if (en) "Write contains:word, equals:word or startsWith:word in a Condition block. Consecutive conditions apply to the next Reply using AND. Replies without conditions are defaults; every matching Reply is sent."
-            else "در بلوک شرط از contains:متن یا equals:متن یا startsWith:متن استفاده کنید. شرط‌های پشت‌سرهم با AND روی پاسخ بعدی اعمال می‌شوند. پاسخ بدون شرط، پیش‌فرض است؛ تمام پاسخ‌های منطبق ارسال می‌شوند."
+            if (en) "Write contains:word, equals:word or startsWith:word in a Condition block. Consecutive conditions apply to the next Reply using AND. Add Else before a Reply to run it only when the previous condition failed. Replies without conditions are defaults; every matching Reply is sent."
+            else "در بلوک شرط از contains:متن یا equals:متن یا startsWith:متن استفاده کنید. شرط‌های پشت‌سرهم با AND روی پاسخ بعدی اعمال می‌شوند. بلوک «در غیر این صورت» را پیش از پاسخ قرار دهید تا فقط هنگام برقرار نبودن شرط قبلی اجرا شود. پاسخ‌های بدون شرط، پیش‌فرض هستند."
         )
         if (bots.isNotEmpty()) {
             OutlinedButton(onClick = { showBotPicker = true }, modifier = Modifier.fillMaxWidth()) {
@@ -386,17 +386,20 @@ private fun BotStudioApp() {
             listOf(
                 Triple("trigger", if (en) "+ Trigger" else "+ شروع", Accent),
                 Triple("condition", if (en) "+ Condition" else "+ شرط", Color(0xFF13A88A)),
+                Triple("else", if (en) "+ Else" else "+ در غیر این صورت", Color(0xFF8E7CC3)),
                 Triple("reply", if (en) "+ Reply" else "+ پاسخ", Color(0xFFE6A23C))
             ).forEach { (kind, label, _) ->
                 OutlinedButton(onClick = {
                     val title = when (kind) {
                         "trigger" -> if (en) "Incoming message" else "دریافت پیام"
                         "condition" -> if (en) "Check condition" else "بررسی شرط"
+                        "else" -> if (en) "Else branch" else "شاخه در غیر این صورت"
                         else -> if (en) "Send a reply" else "ارسال پاسخ"
                     }
                     val detail = when (kind) {
                         "trigger" -> if (en) "Starts when a user sends a message" else "با دریافت پیام از کاربر آغاز می‌شود"
                         "condition" -> if (en) "Evaluate message text or variables" else "متن پیام یا متغیرها را بررسی می‌کند"
+                        "else" -> if (en) "Run the next reply when the previous condition fails" else "پاسخ بعدی را وقتی شرط قبلی برقرار نیست اجرا می‌کند"
                         else -> if (en) "Send a text response to the user" else "یک پاسخ متنی برای کاربر می‌فرستد"
                     }
                     save(blocks + FlowBlock(nextId++, kind, title, detail))
@@ -410,7 +413,7 @@ private fun BotStudioApp() {
             InfoCard(if (en) "Empty workflow" else "گردش کار خالی است", if (en) "Add a trigger, condition or reply block." else "یک بلوک شروع، شرط یا پاسخ اضافه کنید.")
         }
         blocks.forEachIndexed { index, block ->
-            val tint = when (block.kind) { "trigger" -> Accent; "condition" -> Color(0xFF13A88A); else -> Color(0xFFE6A23C) }
+            val tint = when (block.kind) { "trigger" -> Accent; "condition" -> Color(0xFF13A88A); "else" -> Color(0xFF8E7CC3); else -> Color(0xFFE6A23C) }
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(Panel, RoundedCornerShape(14.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(34.dp).background(tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                     Text((index + 1).toString(), color = Color.White, fontWeight = FontWeight.Bold)
