@@ -217,6 +217,14 @@ private fun BotStudioApp() {
                                 polling = false
                                 pollStatus = if (isEnglish) "Background receiving stopped." else "دریافت پس‌زمینه متوقف شد."
                             } else {
+                                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                                    context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                    (context as? android.app.Activity)?.requestPermissions(
+                                        arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7313
+                                    )
+                                    pollStatus = if (isEnglish) "Allow notifications, then tap Start receiving again." else "مجوز اعلان‌ها را بدهید و دوباره شروع دریافت را بزنید."
+                                    return@OutlinedButton
+                                }
                                 serviceIntent.action = TelegramPollingService.ACTION_START
                                 serviceIntent.putExtra(TelegramPollingService.EXTRA_BOT_USERNAME, bot.username)
                                 try {
