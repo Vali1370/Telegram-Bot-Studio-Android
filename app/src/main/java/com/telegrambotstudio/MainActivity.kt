@@ -113,17 +113,127 @@ private fun BotStudioApp() {
         }
     }
 }
+private data class FlowBlock(val id: Long, val kind: String, val title: String, val detail: String)
+
 @Composable private fun FlowScreen(en: Boolean) {
-    Text(if (en) "Conversation flow" else "جریان مکالمه ربات", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-    Text(if (en) "Starter visual workflow preview" else "پیش‌نمایش اولیه گردش کار بصری", color = Muted, fontSize = 13.sp)
-    Spacer(Modifier.height(18.dp))
-    FlowNode("1", if (en) "Incoming message" else "دریافت پیام", if (en) "Trigger" else "شروع جریان", Accent)
-    Box(Modifier.padding(start = 28.dp).width(2.dp).height(22.dp).background(Accent))
-    FlowNode("2", if (en) "Check condition" else "بررسی شرط", if (en) "If / else" else "اگر / در غیر این صورت", Color(0xFF13A88A))
-    Box(Modifier.padding(start = 28.dp).width(2.dp).height(22.dp).background(Accent))
-    FlowNode("3", if (en) "Send a reply" else "ارسال پاسخ", if (en) "Text message" else "پیام متنی", Color(0xFFE6A23C))
-    Spacer(Modifier.height(16.dp))
-    InfoCard(if (en) "Next milestone" else "مرحله بعد", if (en) "Editable nodes, drag-and-drop connections, conditions and execution engine." else "بلوک‌های قابل ویرایش، اتصال کشیدنی، شرط‌ها و موتور اجرای جریان.")
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("bot_studio_flows", android.content.Context.MODE_PRIVATE) }
+    val defaults = listOf(
+        FlowBlock(1L, "trigger", if (en) "Incoming message" else "دریافت پیام", if (en) "Starts when a user sends a message" else "با دریافت پیام از کاربر آغاز می‌شود"),
+        FlowBlock(2L, "condition", if (en) "Check condition" else "بررسی شرط", if (en) "Evaluate message text or variables" else "متن پیام یا متغیرها را بررسی می‌کند"),
+        FlowBlock(3L, "reply", if (en) "Send a reply" else "ارسال پاسخ", if (en) "Send a text response to the user" else "یک پاسخ متنی برای کاربر می‌فرستد")
+    )
+    fun encode(blocks: List<FlowBlock>): String {
+        val array = org.json.JSONArray()
+        blocks.forEach { b ->
+            array.put(org.json.JSONObject().put("id", b.id).put("kind", b.kind).put("title", b.title).put("detail", b.detail))
+        }
+        return array.toString()
+    }
+    fun decode(raw: String): List<FlowBlock> = try {
+        val array = org.json.JSONArray(raw)
+        (0 until array.length()).map { i ->
+            val item = array.getJSONObject(i)
+            FlowBlock(item.getLong("id"), item.getString("kind"), item.getString("title"), item.getString("detail"))
+        }
+    } catch (_: Exception) { defaults }
+    var blocks by remember { mutableStateOf(decode(prefs.getString("blocks", "")?.takeIf { it.isNotBlank() } ?: encode(defaults))) }
+    var editing by remember { mutableStateOf<FlowBlock?>(null) }
+    var nextId by remember { mutableLongStateOf((blocks.maxOfOrNull { it.id } ?: 0L) + 1L) }
+    fun save(updated: List<FlowBlock>) {
+        blocks = updated
+        prefs.edit().putString("blocks", encode(updated)).apply()
+    }
+    Column(Modifier.fillMaxSize()) {
+        Text(if (en) "Conversation flow" else "جریان مکالمه ربات", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(if (en) "Create and edit your bot's steps" else "مراحل مکالمه ربات را بسازید و ویرایش کنید", color = Muted, fontSize = 13.sp)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf(
+                Triple("trigger", if (en) "+ Trigger" else "+ شروع", Accent),
+                Triple("condition", if (en) "+ Condition" else "+ شرط", Color(0xFF13A88A)),
+                Triple("reply", if (en) "+ Reply" else "+ پاسخ", Color(0xFFE6A23C))
+            ).forEach { (kind, label, _) ->
+                OutlinedButton(onClick = {
+                    val title = when (kind) {
+                        "trigger" -> if (en) "Incoming message" else "دریافت پیام"
+                        "condition" -> if (en) "Check condition" else "بررسی شرط"
+                        else -> if (en) "Send a reply" else "ارسال پاسخ"
+                    }
+                    val detail = when (kind) {
+                        "trigger" -> if (en) "Starts when a user sends a message" else "با دریافت پیام از کاربر آغاز می‌شود"
+                        "condition" -> if (en) "Evaluate message text or variables" else "متن پیام یا متغیرها را بررسی می‌کند"
+                        else -> if (en) "Send a text response to the user" else "یک پاسخ متنی برای کاربر می‌فرستد"
+                    }
+                    save(blocks + FlowBlock(nextId++, kind, title, detail))
+                }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) {
+                    Text(label, fontSize = 11.sp, maxLines = 1)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        if (blocks.isEmpty()) {
+            InfoCard(if (en) "Empty workflow" else "گردش کار خالی است", if (en) "Add a trigger, condition or reply block." else "یک بلوک شروع، شرط یا پاسخ اضافه کنید.")
+        }
+        blocks.forEachIndexed { index, block ->
+            val tint = when (block.kind) { "trigger" -> Accent; "condition" -> Color(0xFF13A88A); else -> Color(0xFFE6A23C) }
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(Panel, RoundedCornerShape(14.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(34.dp).background(tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                    Text((index + 1).toString(), color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(block.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(block.detail, color = Muted, fontSize = 11.sp, maxLines = 2)
+                }
+                IconButton(onClick = { editing = block }) { Icon(Icons.Default.Edit, contentDescription = if (en) "Edit" else "ویرایش", tint = Accent) }
+                Column {
+                    IconButton(onClick = {
+                        if (index > 0) {
+                            val changed = blocks.toMutableList()
+                            val item = changed.removeAt(index); changed.add(index - 1, item); save(changed)
+                        }
+                    }, enabled = index > 0, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.ArrowUpward, null, tint = Muted, modifier = Modifier.size(17.dp)) }
+                    IconButton(onClick = {
+                        if (index < blocks.lastIndex) {
+                            val changed = blocks.toMutableList()
+                            val item = changed.removeAt(index); changed.add(index + 1, item); save(changed)
+                        }
+                    }, enabled = index < blocks.lastIndex, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.ArrowDownward, null, tint = Muted, modifier = Modifier.size(17.dp)) }
+                }
+                IconButton(onClick = { save(blocks.filterNot { it.id == block.id }) }) {
+                    Icon(Icons.Default.Delete, contentDescription = if (en) "Delete" else "حذف", tint = Color(0xFFE57373))
+                }
+            }
+            if (index < blocks.lastIndex) {
+                Box(Modifier.padding(start = 26.dp).width(2.dp).height(12.dp).background(Accent))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        InfoCard(if (en) "Saved on this device" else "ذخیره‌شده روی دستگاه", if (en) "Your workflow is saved locally. Telegram execution and branching logic will be connected in the next stage." else "گردش کار به‌صورت محلی ذخیره می‌شود. اجرای واقعی تلگرام و منطق شاخه‌ای در مرحله بعد متصل می‌شود.")
+    }
+    editing?.let { current ->
+        var title by remember(current.id) { mutableStateOf(current.title) }
+        var detail by remember(current.id) { mutableStateOf(current.detail) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(if (en) "Edit block" else "ویرایش بلوک") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(if (en) "Title" else "عنوان") }, singleLine = true)
+                    OutlinedTextField(value = detail, onValueChange = { detail = it }, label = { Text(if (en) "Description / message" else "توضیح / متن پیام") }, minLines = 2)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    save(blocks.map { if (it.id == current.id) it.copy(title = title, detail = detail) else it })
+                    editing = null
+                }) { Text(if (en) "Save" else "ذخیره") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text(if (en) "Cancel" else "انصراف") } },
+            containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White
+        )
+    }
 }
 @Composable private fun SettingsScreen(en: Boolean) {
     Text(if (en) "Settings" else "تنظیمات", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
