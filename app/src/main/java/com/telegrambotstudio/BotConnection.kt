@@ -16,6 +16,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 data class TelegramBotIdentity(val firstName: String, val username: String)
 
+data class TelegramIncomingMessage(val updateId: Long, val chatId: String, val text: String, val username: String)
+
 object BotTokenVault {
     private const val PREFS = "secure_bot_tokens"
     private const val KEYSTORE = "AndroidKeyStore"
@@ -91,6 +93,23 @@ object TelegramBotApi {
         val body = JSONObject().put("chat_id", chatId).put("text", text)
         val result = request(token, "sendMessage", body)
         return result.getJSONObject("result").optString("message_id")
+    }
+
+    fun getUpdates(token: String, offset: Long, timeoutSeconds: Int = 10): List<TelegramIncomingMessage> {
+        val body = JSONObject().put("offset", offset)
+            .put("timeout", timeoutSeconds.coerceIn(0, 20))
+            .put("allowed_updates", org.json.JSONArray().put("message"))
+        val result = request(token, "getUpdates", body)
+        val updates = result.getJSONArray("result")
+        return (0 until updates.length()).mapNotNull { index ->
+            val update = updates.getJSONObject(index)
+            val message = update.optJSONObject("message") ?: return@mapNotNull null
+            val text = message.optString("text")
+            val chat = message.optJSONObject("chat") ?: return@mapNotNull null
+            if (text.isBlank()) return@mapNotNull null
+            TelegramIncomingMessage(update.optLong("update_id", 0L), chat.optLong("id").toString(), text,
+                message.optJSONObject("from")?.optString("username").orEmpty())
+        }
     }
 
     private fun request(token: String, method: String, body: JSONObject): JSONObject {
