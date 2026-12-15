@@ -28,7 +28,7 @@ export function executeFlow(text, flow, variables = {}, initialState = {}) {
       if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(name) ||
           typeof step.value !== "string" || step.value.length > 1000) continue;
       const available = values();
-      const rendered = step.value.replace(/\\{([A-Za-z_][A-Za-z0-9_]{0,39})\\}/g, (token, key) =>
+      const rendered = step.value.replace(/\{([A-Za-z_][A-Za-z0-9_]{0,39})\}/g, (token, key) =>
         Object.prototype.hasOwnProperty.call(available, key) && available[key] != null ? String(available[key]) : token
       );
       state[name] = rendered;
@@ -79,7 +79,7 @@ export function executeFlow(text, flow, variables = {}, initialState = {}) {
     } else matches = true;
     if (matches) {
       const available = values();
-      replies.push(step.text.replace(/\\{([A-Za-z_][A-Za-z0-9_]{0,39})\\}/g, (token, key) =>
+      replies.push(step.text.replace(/\{([A-Za-z_][A-Za-z0-9_]{0,39})\}/g, (token, key) =>
         Object.prototype.hasOwnProperty.call(available, key) && available[key] != null ? String(available[key]) : token
       ));
     }
