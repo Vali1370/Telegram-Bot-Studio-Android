@@ -37,6 +37,36 @@ class FlowEngineTest {
     }
 
     @Test
+    fun multipleConditionsAreAndedAndAllMatchingRepliesAreProduced() {
+        val blocks = listOf(
+            FlowBlock(1, "trigger", "Incoming message", ""),
+            FlowBlock(2, "condition", "Contains hello", "contains:hello"),
+            FlowBlock(3, "condition", "Starts with hello", "startsWith:hello"),
+            FlowBlock(4, "reply", "Greeting", "Hello {username}"),
+            FlowBlock(5, "condition", "Contains bot", "contains:bot"),
+            FlowBlock(6, "reply", "Bot response", "You said {message}"),
+            FlowBlock(7, "reply", "Default response", "Thanks")
+        )
+
+        val result = FlowEngine.execute("hello bot", "alex", blocks)
+
+        assertTrue(result.success)
+        assertEquals(listOf("Hello alex", "You said hello bot", "Thanks"), result.replies)
+    }
+
+    @Test
+    fun failedConditionSkipsOnlyItsNextReply() {
+        val blocks = listOf(
+            FlowBlock(1, "trigger", "Incoming message", ""),
+            FlowBlock(2, "condition", "Contains hello", "contains:hello"),
+            FlowBlock(3, "reply", "Greeting", "Hello"),
+            FlowBlock(4, "reply", "Fallback", "Fallback")
+        )
+        val result = FlowEngine.execute("goodbye", "alex", blocks)
+        assertEquals(listOf("Fallback"), result.replies)
+    }
+
+    @Test
     fun workflowWithoutTriggerIsRejected() {
         val result = FlowEngine.execute("Hello", "alex", listOf(FlowBlock(1, "reply", "Reply", "Hi")))
 
