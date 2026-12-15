@@ -51,7 +51,7 @@ object UserStateStore {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val root = JSONObject(prefs.getString(KEY, "{}") ?: "{}")
             val prefix = botUsername.removePrefix("@").lowercase() + "|"
-            root.keys().asSequence().filter { it.startsWith(prefix) }.toList().forEach(root::remove)
+            root.keys().asSequence().filter { it.startsWith(prefix) }.toList().forEach { root.remove(it) }
             prefs.edit().putString(KEY, root.toString()).apply()
         } catch (_: Exception) {}
     }
