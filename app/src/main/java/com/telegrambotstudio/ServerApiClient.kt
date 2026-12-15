@@ -91,6 +91,36 @@ object ServerApiClient {
         return json.optInt("steps", 0)
     }
 
+    fun syncVisualFlow(context: Context, botId: String, blocks: List<FlowBlock>): Int {
+        val flow = org.json.JSONArray()
+        var pendingCondition: Pair<String, String>? = null
+        blocks.forEach { block ->
+            when (block.kind) {
+                "condition" -> {
+                    val rule = block.detail.trim()
+                    val split = rule.indexOf(':')
+                    if (split > 0) {
+                        val operator = rule.substring(0, split).trim().lowercase()
+                        val value = rule.substring(split + 1).trim()
+                        pendingCondition = when (operator) {
+                            "contains" -> "contains" to value
+                            "equals" -> "equals" to value
+                            "startswith" -> "startsWith" to value
+                            else -> null
+                        }
+                    }
+                }
+                "reply" -> {
+                    val item = JSONObject().put("type", "reply").put("text", block.detail)
+                    pendingCondition?.let { (operator, value) -> item.put(operator, value) }
+                    flow.put(item)
+                    pendingCondition = null
+                }
+            }
+        }
+        return updateFlow(context, botId, flow)
+    }
+
     fun deleteBot(context: Context, botId: String) {
         request(ServerConfigVault.baseUrl(context), "/api/bots/$botId",
             ServerConfigVault.apiKey(context), null, "DELETE")
