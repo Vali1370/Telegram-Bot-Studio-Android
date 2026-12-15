@@ -206,6 +206,7 @@ private fun BotStudioApp() {
                         }
                         try { context.startService(stopIntent) } catch (_: Exception) {}
                         BotTokenVault.delete(context, bot.username)
+                        UserStateStore.deleteBot(context, bot.username)
                         context.getSharedPreferences("bot_studio_flows", android.content.Context.MODE_PRIVATE)
                             .edit().remove(flowPreferenceKey(bot.username)).apply()
                         bots = bots.filterNot { it.username.equals(bot.username, true) }
