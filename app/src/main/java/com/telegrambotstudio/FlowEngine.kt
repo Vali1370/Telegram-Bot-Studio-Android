@@ -47,6 +47,7 @@ object FlowEngine {
                 "trigger" -> Unit
                 "condition" -> try {
                     branchReplyGate = null
+                    if (pendingRules.isEmpty()) lastConditionMatched = null
                     val rule = parseRule(block.detail)
                     if (rule == null) trace += "Condition ${block.title}: no rule configured; ignored."
                     else {
@@ -60,7 +61,11 @@ object FlowEngine {
                     val rule = parseRule(block.detail)
                         ?: throw IllegalArgumentException("Else If requires a condition such as contains:word.")
                     val allowed = lastConditionMatched == false && matches(incomingMessage, rule)
-                    lastConditionMatched = (lastConditionMatched == true) || allowed
+                    lastConditionMatched = when (lastConditionMatched) {
+                        true -> true
+                        false -> allowed
+                        null -> null
+                    }
                     branchReplyGate = allowed
                     trace += "Else If branch: ${if (allowed) "matched" else "not selected"}."
                 } catch (error: IllegalArgumentException) {
