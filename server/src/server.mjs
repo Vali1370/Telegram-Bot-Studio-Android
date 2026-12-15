@@ -1,7 +1,7 @@
 import http from "node:http";
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import pg from "pg";
-import { sha256, verifySecret, buildReply, claimWebhookUpdate, releaseWebhookUpdate } from "./core.mjs";
+import { sha256, verifySecret, buildReplies, claimWebhookUpdate, releaseWebhookUpdate } from "./core.mjs";
 
 const { Pool } = pg;
 const PORT = Number(process.env.PORT || 8080);
@@ -92,15 +92,15 @@ async function handle(req, res) {
 
     const message = update.message;
     if (message?.chat?.id && typeof message.text === "string") {
-      const reply = buildReply(message.text, bot.flow);
-      if (reply) {
-        try {
+      const replies = buildReplies(message.text, bot.flow);
+      try {
+        for (const reply of replies) {
           await telegram(decrypt(bot.token_cipher), "sendMessage", { chat_id: message.chat.id, text: reply });
-        } catch (error) {
-          // Let Telegram retry transient send failures; release the claim first.
-          await releaseWebhookUpdate(pool, bot.id, update.update_id);
-          throw error;
         }
+      } catch (error) {
+        // Let Telegram retry transient send failures; release the claim first.
+        await releaseWebhookUpdate(pool, bot.id, update.update_id);
+        throw error;
       }
     }
     await pool.query("UPDATE telegram_updates SET processed_at=NOW() WHERE bot_id=$1 AND update_id=$2",
@@ -141,13 +141,18 @@ async function handle(req, res) {
     const body = await readBody(req);
     if (!Array.isArray(body.flow) || body.flow.length > 200) return json(res, 400, { error: "flow must be an array with at most 200 steps" });
     const safeFlow = body.flow.filter(step => step && step.type === "reply" && typeof step.text === "string" && step.text.length <= 4096)
-      .map(step => ({
-        type: "reply",
-        text: step.text,
-        ...(typeof step.contains === "string" ? { contains: step.contains.slice(0, 256) } : {}),
-        ...(typeof step.equals === "string" ? { equals: step.equals.slice(0, 256) } : {}),
-        ...(typeof step.startsWith === "string" ? { startsWith: step.startsWith.slice(0, 256) } : {})
-      }));
+      .map(step => {
+        const conditions = Array.isArray(step.conditions)
+          ? step.conditions.filter(condition => condition &&
+              ["contains", "equals", "startsWith"].includes(condition.operator) &&
+              typeof condition.value === "string" && condition.value.length > 0 && condition.value.length <= 256)
+              .slice(0, 10).map(condition => ({ operator: condition.operator, value: condition.value }))
+          : [];
+        return { type: "reply", text: step.text, ...(conditions.length ? { conditions } : {}),
+          ...(typeof step.contains === "string" ? { contains: step.contains.slice(0, 256) } : {}),
+          ...(typeof step.equals === "string" ? { equals: step.equals.slice(0, 256) } : {}),
+          ...(typeof step.startsWith === "string" ? { startsWith: step.startsWith.slice(0, 256) } : {}) };
+      });
     const result = await pool.query("UPDATE bots SET flow=$2::jsonb WHERE id=$1 RETURNING id", [flowRoute[1], JSON.stringify(safeFlow)]);
     if (!result.rowCount) return json(res, 404, { error: "Bot not found" });
     return json(res, 200, { ok: true, steps: safeFlow.length });
