@@ -185,3 +185,18 @@ test("server Set Variable validates names and bounds state", () => {
   ], {}, {});
   assert.deepEqual(result.state, {});
 });
+
+test("flow compares numeric user state with gt gte lt and lte operators", () => {
+  const cases = [
+    ["gt", "6", true], ["gt", "5", false],
+    ["gte", "5", true], ["gte", "4", false],
+    ["lt", "4", true], ["lt", "5", false],
+    ["lte", "5", true], ["lte", "6", false]
+  ];
+  for (const [operator, threshold, expected] of cases) {
+    const flow = [{ type: "reply", conditions: [{ field: "visits", operator, value: "5" }], text: "OK" }];
+    assert.equal(buildReplies("hello", flow, {}, { visits: threshold }).length > 0, expected, operator + " threshold " + threshold);
+  }
+  const invalid = [{ type: "reply", conditions: [{ field: "visits", operator: "gte", value: "5" }], text: "OK" }];
+  assert.deepEqual(buildReplies("hello", invalid, {}, { visits: "many" }), []);
+});
