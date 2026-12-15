@@ -156,8 +156,9 @@ async function handle(req, res) {
         const conditions = Array.isArray(step.conditions)
           ? step.conditions.filter(condition => condition &&
               ["contains", "equals", "startsWith"].includes(condition.operator) &&
+              ["message", "username", "first_name", "last_name", "chat_id", "chat_type", "chat_title", "language_code", "bot_username"].includes(condition.field || "message") &&
               typeof condition.value === "string" && condition.value.length > 0 && condition.value.length <= 256)
-              .slice(0, 10).map(condition => ({ operator: condition.operator, value: condition.value }))
+              .slice(0, 10).map(condition => ({ field: condition.field || "message", operator: condition.operator, value: condition.value }))
           : [];
         return { type: "reply", text: step.text, ...(step.branch === "else" || step.branch === "else_if" ? { branch: step.branch } : {}), ...(conditions.length ? { conditions } : {}),
           ...(typeof step.contains === "string" ? { contains: step.contains.slice(0, 256) } : {}),
