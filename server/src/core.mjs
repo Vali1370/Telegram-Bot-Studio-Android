@@ -16,6 +16,7 @@ export function buildReplies(text, flow) {
   const replies = [];
   let previousConditionMatched = null;
   let activeBranchMatched = null;
+  let activeBranchType = null;
   for (const step of flow) {
     if (!step || step.type !== "reply" || typeof step.text !== "string") continue;
     const conditions = Array.isArray(step.conditions) ? step.conditions : [
@@ -42,15 +43,23 @@ export function buildReplies(text, flow) {
           false -> activeBranchMatched;
           null -> null;
         };
+      } else if (activeBranchType !== "else_if") {
+        activeBranchMatched = false;
       }
+      activeBranchType = "else_if";
       matches = activeBranchMatched === true;
     } else if (step.branch === "else") {
-      activeBranchMatched = previousConditionMatched === false;
-      matches = activeBranchMatched;
+      if (activeBranchType !== "else") {
+        activeBranchMatched = previousConditionMatched === false;
+        if (activeBranchMatched) previousConditionMatched = true;
+      }
+      activeBranchType = "else";
+      matches = activeBranchMatched === true;
     } else if (conditions.length > 0) {
       matches = conditionsMatch();
       previousConditionMatched = matches;
       activeBranchMatched = matches;
+      activeBranchType = "if";
     } else {
       matches = true;
     }
