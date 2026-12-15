@@ -1,0 +1,138 @@
+import http from "node:http";
+import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
+import pg from "pg";
+import { sha256, verifySecret, buildReply } from "./core.mjs";
+
+const { Pool } = pg;
+const PORT = Number(process.env.PORT || 8080);
+const DATABASE_URL = process.env.DATABASE_URL;
+const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL?.replace(/\/$/, "");
+const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
+const MASTER_KEY = process.env.MASTER_ENCRYPTION_KEY;
+if (!DATABASE_URL || !PUBLIC_BASE_URL || !ADMIN_API_KEY || !MASTER_KEY) {
+  throw new Error("DATABASE_URL, PUBLIC_BASE_URL, ADMIN_API_KEY and MASTER_ENCRYPTION_KEY are required");
+}
+const key = Buffer.from(MASTER_KEY, "base64");
+if (key.length !== 32) throw new Error("MASTER_ENCRYPTION_KEY must be a base64-encoded 32-byte key");
+const pool = new Pool({ connectionString: DATABASE_URL, ssl: process.env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: true } });
+
+function encrypt(value) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const data = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+  return [iv, cipher.getAuthTag(), data].map(part => part.toString("base64")).join(".");
+}
+function decrypt(value) {
+  const [iv, tag, data] = value.split(".").map(part => Buffer.from(part, "base64"));
+  const decipher = createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
+}
+async function json(res, status, body) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(payload), "cache-control": "no-store" });
+  res.end(payload);
+}
+async function readBody(req) {
+  let raw = "";
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > 1_000_000) throw new Error("Request body too large");
+  }
+  return raw ? JSON.parse(raw) : {};
+}
+async function telegram(token, method, body) {
+  const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
+  });
+  const result = await response.json();
+  if (!response.ok || !result.ok) throw new Error(result.description || "Telegram API request failed");
+  return result.result;
+}
+async function initialize() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS bots (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL,
+      token_cipher TEXT NOT NULL,
+      webhook_secret_hash TEXT NOT NULL,
+      flow JSONB NOT NULL DEFAULT '[]'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_update_at TIMESTAMPTZ
+    )
+  `);
+}
+async function handle(req, res) {
+  const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+  if (req.method === "GET" && url.pathname === "/health") return json(res, 200, { ok: true, service: "telegram-bot-studio-server" });
+
+  const webhook = url.pathname.match(/^\/webhooks\/telegram\/([A-Za-z0-9_-]{1,80})$/);
+  if (req.method === "POST" && webhook) {
+    const { rows } = await pool.query("SELECT * FROM bots WHERE id=$1", [webhook[1]]);
+    const bot = rows[0];
+    if (!bot || !verifySecret(req.headers["x-telegram-bot-api-secret-token"], bot.webhook_secret_hash)) {
+      return json(res, 401, { error: "Invalid webhook secret" });
+    }
+    const update = await readBody(req);
+    const message = update.message;
+    if (message?.chat?.id && typeof message.text === "string") {
+      const reply = buildReply(message.text, bot.flow);
+      if (reply) await telegram(decrypt(bot.token_cipher), "sendMessage", { chat_id: message.chat.id, text: reply });
+    }
+    await pool.query("UPDATE bots SET last_update_at=NOW() WHERE id=$1", [bot.id]);
+    return json(res, 200, { ok: true });
+  }
+
+  if (!req.headers.authorization || req.headers.authorization !== `Bearer ${ADMIN_API_KEY}`) {
+    return json(res, 401, { error: "Unauthorized" });
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/bots") {
+    const { rows } = await pool.query("SELECT id, username, created_at, last_update_at, flow FROM bots ORDER BY created_at DESC");
+    return json(res, 200, { bots: rows });
+  }
+  if (req.method === "POST" && url.pathname === "/api/bots") {
+    const body = await readBody(req);
+    if (typeof body.token !== "string" || body.token.length < 20) return json(res, 400, { error: "A valid Telegram bot token is required" });
+    const identity = await telegram(body.token, "getMe", {});
+    const id = randomBytes(18).toString("base64url");
+    const secret = randomBytes(32).toString("base64url");
+    const webhookUrl = `${PUBLIC_BASE_URL}/webhooks/telegram/${id}`;
+    await telegram(body.token, "setWebhook", { url: webhookUrl, secret_token: secret, allowed_updates: ["message"] });
+    await pool.query("INSERT INTO bots(id, username, token_cipher, webhook_secret_hash) VALUES($1,$2,$3,$4)",
+      [id, identity.username, encrypt(body.token), sha256(secret)]);
+    return json(res, 201, { id, username: identity.username, webhookUrl, status: "webhook_registered" });
+  }
+  const flowRoute = url.pathname.match(/^\/api\/bots\/([A-Za-z0-9_-]{1,80})\/flow$/);
+  if (req.method === "PUT" && flowRoute) {
+    const body = await readBody(req);
+    if (!Array.isArray(body.flow) || body.flow.length > 200) return json(res, 400, { error: "flow must be an array with at most 200 steps" });
+    const safeFlow = body.flow.filter(step => step && step.type === "reply" && typeof step.text === "string" && step.text.length <= 4096)
+      .map(step => ({ type: "reply", text: step.text, ...(typeof step.contains === "string" ? { contains: step.contains.slice(0, 256) } : {}) }));
+    const result = await pool.query("UPDATE bots SET flow=$2::jsonb WHERE id=$1 RETURNING id", [flowRoute[1], JSON.stringify(safeFlow)]);
+    if (!result.rowCount) return json(res, 404, { error: "Bot not found" });
+    return json(res, 200, { ok: true, steps: safeFlow.length });
+  }
+  const deleteRoute = url.pathname.match(/^\/api\/bots\/([A-Za-z0-9_-]{1,80})$/);
+  if (req.method === "DELETE" && deleteRoute) {
+    const { rows } = await pool.query("DELETE FROM bots WHERE id=$1 RETURNING token_cipher", [deleteRoute[1]]);
+    if (!rows.length) return json(res, 404, { error: "Bot not found" });
+    try { await telegram(decrypt(rows[0].token_cipher), "deleteWebhook", { drop_pending_updates: false }); } catch {}
+    return json(res, 200, { ok: true });
+  }
+  return json(res, 404, { error: "Not found" });
+}
+const server = http.createServer((req, res) => {
+  handle(req, res).catch(error => {
+    console.error(error);
+    if (!res.headersSent) json(res, 500, { error: "Internal server error" });
+    else res.destroy();
+  });
+});
+await initialize();
+server.listen(PORT, "0.0.0.0", () => console.log(`Telegram Bot Studio server listening on ${PORT}`));
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, async () => {
+  server.close();
+  await pool.end();
+  process.exit(0);
+});
