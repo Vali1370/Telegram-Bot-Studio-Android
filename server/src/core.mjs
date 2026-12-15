@@ -35,6 +35,19 @@ export function executeFlow(text, flow, variables = {}, initialState = {}) {
       if (Object.keys(state).length > 50) delete state[Object.keys(state)[0]];
       continue;
     }
+    if (step.type === "increment_variable") {
+      const name = step.name;
+      const increment = step.step === undefined ? 1 : step.step;
+      if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(name) ||
+          !Number.isInteger(increment) || increment < -2147483648 || increment > 2147483647) continue;
+      const rawCurrent = state[name] ?? "0";
+      const current = /^[+-]?[0-9]+$/.test(rawCurrent) ? Number(rawCurrent) : 0;
+      const next = current + increment;
+      if (!Number.isSafeInteger(next) || next < -2147483648 || next > 2147483647) continue;
+      state[name] = String(next);
+      if (Object.keys(state).length > 50) delete state[Object.keys(state)[0]];
+      continue;
+    }
     if (step.type !== "reply" || typeof step.text !== "string") continue;
     const conditions = Array.isArray(step.conditions) ? step.conditions : [
       ...(typeof step.contains === "string" ? [{ operator: "contains", value: step.contains }] : []),
