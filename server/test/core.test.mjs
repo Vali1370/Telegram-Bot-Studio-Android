@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sha256, verifySecret, buildReply, buildReplies, claimWebhookUpdate, releaseWebhookUpdate } from "../src/core.mjs";
+import { sha256, verifySecret, buildReply, buildReplies, executeFlow, claimWebhookUpdate, releaseWebhookUpdate } from "../src/core.mjs";
 
 test("webhook secret is checked using its SHA-256 digest", () => {
   const digest = sha256("a-long-random-secret");
@@ -140,4 +140,27 @@ test("flow renders known dynamic Telegram placeholders and preserves unknown one
   assert.deepEqual(buildReplies("Hi bot", flow, {
     first_name: "Sara", username: "sara_1", chat_id: 12345, bot_username: "sample_bot"
   }), ["Hello Sara (@sara_1), your message was: Hi bot. Chat 12345; bot @sample_bot; unknown {custom}."]);
+});
+
+test("server executes Set Variable blocks and persists isolated state between updates", () => {
+  const flow = [
+    { type: "set_variable", name: "visits", value: "{visits}1" },
+    { type: "reply", conditions: [{ field: "visits", operator: "equals", value: "01" }], text: "Visit {visits}: {first_name}" }
+  ];
+  const first = executeFlow("hello", flow, { first_name: "Sara" }, {});
+  assert.deepEqual(first.replies, ["Visit 1: Sara"]);
+  assert.deepEqual(first.state, { visits: "1" });
+  const second = executeFlow("again", flow, { first_name: "Sara" }, first.state);
+  assert.deepEqual(second.replies, ["Visit 11: Sara"]);
+  assert.deepEqual(second.state, { visits: "11" });
+  const otherChat = executeFlow("hello", [{ type: "reply", text: "{visits}" }], {}, {});
+  assert.deepEqual(otherChat.replies, ["{visits}"]);
+});
+
+test("server Set Variable validates names and bounds state", () => {
+  const result = executeFlow("hello", [
+    { type: "set_variable", name: "invalid-name", value: "x" },
+    { type: "set_variable", name: "too_long", value: "x".repeat(1001) }
+  ], {}, {});
+  assert.deepEqual(result.state, {});
 });
