@@ -537,6 +537,46 @@ private fun BotStudioApp() {
             Text(if (en) "Register local bots on server" else "ثبت ربات‌های محلی روی سرور")
         }
     }
+    if (ServerConfigVault.baseUrl(context).isNotBlank() && localBots.isNotEmpty()) {
+        OutlinedButton(enabled = !busy, onClick = {
+            busy = true; status = null
+            Thread {
+                try {
+                    val prefs = context.getSharedPreferences("server_bot_links", android.content.Context.MODE_PRIVATE)
+                    val linked = org.json.JSONObject(prefs.getString("links", "{}") ?: "{}")
+                    val blocks = loadFlowBlocks(context)
+                    var synced = 0
+                    localBots.forEach { bot ->
+                        val key = bot.username.removePrefix("@").lowercase()
+                        val remoteId = linked.optString(key, "")
+                        if (remoteId.isNotBlank()) {
+                            if (loadActivePollingBots(context).contains(key)) {
+                                val stop = android.content.Intent(context, TelegramPollingService::class.java)
+                                    .setAction(TelegramPollingService.ACTION_STOP)
+                                    .putExtra(TelegramPollingService.EXTRA_BOT_USERNAME, bot.username)
+                                context.startService(stop)
+                            }
+                            ServerApiClient.syncVisualFlow(context, remoteId, blocks)
+                            synced++
+                        }
+                    }
+                    val total = ServerApiClient.listBots(context).size
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        status = if (en) "Workflow synced for $synced linked bot(s). Server total: $total" else "گردش‌کار برای $synced ربات متصل همگام شد؛ مجموع سرور: $total"
+                        remoteCount = total
+                        busy = false
+                    }
+                } catch (e: Exception) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        status = e.message ?: (if (en) "Workflow sync failed." else "همگام‌سازی گردش‌کار ناموفق بود.")
+                        busy = false
+                    }
+                }
+            }.start()
+        }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (en) "Sync visual workflow to server" else "همگام‌سازی گردش‌کار بصری با سرور")
+        }
+    }
     status?.let { Text(it, color = if (remoteCount >= 0) Color(0xFF81C784) else Color(0xFFFF8A80), fontSize = 12.sp) }
     InfoCard(if (en) "Security" else "امنیت", if (en) "Bot tokens are encrypted with Android Keystore. Server admin key is also encrypted locally." else "توکن ربات‌ها و کلید مدیریتی سرور با Android Keystore رمزگذاری می‌شوند.")
     InfoCard(if (en) "Server mode limitation" else "محدودیت نسخه سرور", if (en) "The current server uses one shared administrator key. Do not expose it to untrusted users; production needs per-user authentication." else "نسخه فعلی سرور از یک کلید مدیریتی مشترک استفاده می‌کند؛ آن را در اختیار کاربران غیرقابل‌اعتماد قرار ندهید. نسخه نهایی به احراز هویت جداگانه هر کاربر نیاز دارد.")
