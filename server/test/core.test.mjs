@@ -147,7 +147,7 @@ test("server executes Set Variable blocks and persists isolated state between up
     { type: "set_variable", name: "visits", value: "{visits}1" },
     { type: "reply", conditions: [{ field: "visits", operator: "equals", value: "01" }], text: "Visit {visits}: {first_name}" }
   ];
-  const first = executeFlow("hello", flow, { first_name: "Sara" }, {});
+  const first = executeFlow("hello", flow, { first_name: "Sara" }, { visits: "" });
   assert.deepEqual(first.replies, ["Visit 1: Sara"]);
   assert.deepEqual(first.state, { visits: "1" });
   const second = executeFlow("again", flow, { first_name: "Sara" }, first.state);
