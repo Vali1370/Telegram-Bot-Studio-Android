@@ -92,25 +92,25 @@ class FlowEngineTest {
         assertFalse(result.success)
         assertNull(result.reply)
     }
-}
+    
+    @Test
+    fun onlyFirstMatchingIfElseIfElseBranchRuns() {
+        val blocks = listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "condition", "If", "contains:hello"),
+            FlowBlock(3, "reply", "Greeting", "Hello"),
+            FlowBlock(4, "else_if", "Else If price", "contains:price"),
+            FlowBlock(5, "reply", "Price", "Pricing info"),
+            FlowBlock(6, "reply", "Price detail", "More pricing"),
+            FlowBlock(7, "else_if", "Else If help", "contains:help"),
+            FlowBlock(8, "reply", "Help", "Help info"),
+            FlowBlock(9, "else", "Else", ""),
+            FlowBlock(10, "reply", "Fallback", "Fallback")
+        )
+        assertEquals(listOf("Hello"), FlowEngine.execute("hello price", "user", blocks).replies)
+        assertEquals(listOf("Pricing info", "More pricing"), FlowEngine.execute("what is the price?", "user", blocks).replies)
+        assertEquals(listOf("Help info"), FlowEngine.execute("need help", "user", blocks).replies)
+        assertEquals(listOf("Fallback"), FlowEngine.execute("goodbye", "user", blocks).replies)
+    }
 
-
-@Test
-fun onlyFirstMatchingIfElseIfElseBranchRuns() {
-    val blocks = listOf(
-        FlowBlock(1, "trigger", "Incoming", ""),
-        FlowBlock(2, "condition", "If", "contains:hello"),
-        FlowBlock(3, "reply", "Greeting", "Hello"),
-        FlowBlock(4, "else_if", "Else If price", "contains:price"),
-        FlowBlock(5, "reply", "Price", "Pricing info"),
-        FlowBlock(6, "reply", "Price detail", "More pricing"),
-        FlowBlock(7, "else_if", "Else If help", "contains:help"),
-        FlowBlock(8, "reply", "Help", "Help info"),
-        FlowBlock(9, "else", "Else", ""),
-        FlowBlock(10, "reply", "Fallback", "Fallback")
-    )
-    assertEquals(listOf("Hello"), FlowEngine.execute("hello price", "user", blocks).replies)
-    assertEquals(listOf("Pricing info", "More pricing"), FlowEngine.execute("what is the price?", "user", blocks).replies)
-    assertEquals(listOf("Help info"), FlowEngine.execute("need help", "user", blocks).replies)
-    assertEquals(listOf("Fallback"), FlowEngine.execute("goodbye", "user", blocks).replies)
 }
