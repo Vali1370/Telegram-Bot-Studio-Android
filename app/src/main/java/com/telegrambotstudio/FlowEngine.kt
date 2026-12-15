@@ -100,6 +100,22 @@ object FlowEngine {
                     while (state.size > 50) state.remove(state.keys.first())
                     trace += "Counter '$name' changed to $next."
                 }
+                "reset_variable" -> {
+                    val name = block.detail.trim()
+                    if (!name.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) {
+                        return FlowExecutionResult(false, replies, trace, "Invalid variable name.", state.toMap())
+                    }
+                    state[name] = "0"
+                    trace += "Variable '$name' reset to zero."
+                }
+                "delete_variable" -> {
+                    val name = block.detail.trim()
+                    if (!name.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) {
+                        return FlowExecutionResult(false, replies, trace, "Invalid variable name.", state.toMap())
+                    }
+                    state.remove(name)
+                    trace += "Variable '$name' deleted."
+                }
                 "condition" -> try {
                     branchReplyGate = null
                     if (pendingRules.isEmpty()) lastConditionMatched = null
