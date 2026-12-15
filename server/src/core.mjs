@@ -27,11 +27,17 @@ export function buildReply(text, flow) {
   return null;
 }
 
-
-// Atomically claim a Telegram update ID so webhook retries cannot execute it twice.
+// A crashed webhook can leave an unprocessed claim behind. Reclaim it after
+// the lease expires; processed updates remain permanently deduplicated.
 export async function claimWebhookUpdate(db, botId, updateId) {
   const result = await db.query(
-    "INSERT INTO telegram_updates(bot_id, update_id) VALUES($1,$2) ON CONFLICT(bot_id, update_id) DO NOTHING RETURNING update_id",
+    `INSERT INTO telegram_updates(bot_id, update_id)
+     VALUES($1,$2)
+     ON CONFLICT(bot_id, update_id) DO UPDATE
+       SET received_at=NOW()
+       WHERE telegram_updates.processed_at IS NULL
+         AND telegram_updates.received_at < NOW() - INTERVAL '10 minutes'
+     RETURNING update_id`,
     [botId, updateId]
   );
   return result.rowCount === 1;
