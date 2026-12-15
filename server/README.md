@@ -1,0 +1,35 @@
+# Telegram Bot Studio — Remote Webhook Server
+
+This is a separate Node.js 22 service for remote Telegram bot execution. It does not run inside the Android APK.
+
+## Required environment
+- `PUBLIC_BASE_URL`: public HTTPS origin of this service.
+- `DATABASE_URL`: PostgreSQL connection string.
+- `ADMIN_API_KEY`: long random bearer credential used by the app/backend operator.
+- `MASTER_ENCRYPTION_KEY`: base64-encoded 32-byte key. Generate using `openssl rand -base64 32`.
+- `PORT`: optional, defaults to 8080.
+
+Never commit real credentials. Use the hosting provider's secret/environment-variable manager.
+
+## Run locally
+1. Create a PostgreSQL database.
+2. Copy `.env.example` to `.env` and fill in secrets.
+3. Run `npm ci`.
+4. Run `npm test`.
+5. Run `npm start`.
+
+The service creates its required table on startup. Put it behind a trusted HTTPS endpoint before registering Telegram webhooks.
+
+## API
+All management endpoints require `Authorization: Bearer ADMIN_API_KEY`.
+
+- `GET /health` — health check.
+- `POST /api/bots` JSON `{ "token": "..." }` — validates the token with Telegram, encrypts it at rest, and registers a secret-protected webhook. Returns the generated bot ID and webhook URL.
+- `GET /api/bots` — list registered bots and saved flow definitions (never returns tokens or webhook secrets).
+- `PUT /api/bots/:id/flow` JSON `{ "flow": [{ "type": "reply", "contains": "hello", "text": "Hi {message}" }] }` — save simple reply steps. Omit `contains` for a default reply.
+- `DELETE /api/bots/:id` — remove the bot and request Telegram webhook removal.
+
+Telegram sends updates to `POST /webhooks/telegram/:id`; the service validates Telegram's `X-Telegram-Bot-Api-Secret-Token` header before processing.
+
+## Current limitations
+This is the first remote-runtime foundation, not the finished cloud product. The management API currently uses one operator API key, flow execution supports simple text reply steps only, and the Android app is not yet connected to this API. Deploy with HTTPS, PostgreSQL backups, rate limiting, monitoring and a restricted admin credential before production use.
