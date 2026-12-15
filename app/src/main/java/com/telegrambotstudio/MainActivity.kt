@@ -89,7 +89,7 @@ private fun BotStudioApp() {
                         try {
                             val identity = TelegramBotApi.getMe(submittedToken)
                             BotTokenVault.save(context, identity.username, submittedToken)
-                            runOnUiThread {
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 val displayName = botName.trim().ifBlank { identity.firstName }
                                 bots = bots.filterNot { it.username.equals("@" + identity.username, true) } + Bot(displayName, "@" + identity.username)
                                 botName = ""; botUser = ""; botToken = ""
@@ -97,7 +97,7 @@ private fun BotStudioApp() {
                                 showAdd = false
                             }
                         } catch (error: Exception) {
-                            runOnUiThread {
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 connecting = false
                                 connectionMessage = error.message ?: (if (isEnglish) "Could not connect to Telegram." else "اتصال به تلگرام برقرار نشد.")
                             }
