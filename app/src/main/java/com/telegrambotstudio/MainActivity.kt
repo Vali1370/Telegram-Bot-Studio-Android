@@ -406,8 +406,8 @@ private fun BotStudioApp() {
         )
         InfoCard(
             if (en) "Condition rules" else "راهنمای شرط‌ها",
-            if (en) "Use contains:word, equals:word or startsWith:word. Consecutive Condition blocks combine with AND. After an If reply, add Else If with another rule; only the first matching branch runs. Else is the fallback. Multiple replies inside a selected branch are all sent."
-            else "از contains:متن یا equals:متن یا startsWith:متن استفاده کنید. شرط‌های پشت‌سرهم با AND ترکیب می‌شوند. پس از پاسخ شاخه If می‌توانید Else If با شرط دیگری اضافه کنید؛ فقط اولین شاخهٔ منطبق اجرا می‌شود. Else مسیر جایگزین است. همهٔ پاسخ‌های داخل شاخهٔ انتخاب‌شده ارسال می‌شوند."
+            if (en) "Use contains:word for message text or first_name:equals:Ali / chat_type:equals:private for Telegram fields. Consecutive conditions combine with AND. Else If uses the same syntax; only the first matching branch runs. Else is the fallback."
+            else "برای متن پیام از contains:متن و برای اطلاعات تلگرام از first_name:equals:علی یا chat_type:equals:private استفاده کنید. شرط‌های پشت‌سرهم با AND ترکیب می‌شوند. Else If همین ساختار را می‌پذیرد و فقط اولین شاخهٔ منطبق اجرا می‌شود. Else مسیر جایگزین است."
         )
         if (bots.isNotEmpty()) {
             OutlinedButton(onClick = { showBotPicker = true }, modifier = Modifier.fillMaxWidth()) {
