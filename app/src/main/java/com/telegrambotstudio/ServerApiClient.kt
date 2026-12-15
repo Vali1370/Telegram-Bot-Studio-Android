@@ -93,7 +93,7 @@ object ServerApiClient {
 
     fun syncVisualFlow(context: Context, botId: String, blocks: List<FlowBlock>): Int {
         val flow = org.json.JSONArray()
-        var pendingCondition: Pair<String, String>? = null
+        val pendingConditions = mutableListOf<Pair<String, String>>()
         blocks.forEach { block ->
             when (block.kind) {
                 "condition" -> {
@@ -102,19 +102,26 @@ object ServerApiClient {
                     if (split > 0) {
                         val operator = rule.substring(0, split).trim().lowercase()
                         val value = rule.substring(split + 1).trim()
-                        pendingCondition = when (operator) {
+                        val mapped = when (operator) {
                             "contains" -> "contains" to value
                             "equals" -> "equals" to value
                             "startswith" -> "startsWith" to value
                             else -> null
                         }
+                        if (mapped != null) pendingConditions += mapped
                     }
                 }
                 "reply" -> {
                     val item = JSONObject().put("type", "reply").put("text", block.detail)
-                    pendingCondition?.let { (operator, value) -> item.put(operator, value) }
+                    if (pendingConditions.isNotEmpty()) {
+                        val conditions = org.json.JSONArray()
+                        pendingConditions.forEach { (operator, value) ->
+                            conditions.put(JSONObject().put("operator", operator).put("value", value))
+                        }
+                        item.put("conditions", conditions)
+                    }
                     flow.put(item)
-                    pendingCondition = null
+                    pendingConditions.clear()
                 }
             }
         }
