@@ -92,7 +92,18 @@ async function handle(req, res) {
 
     const message = update.message;
     if (message?.chat?.id && typeof message.text === "string") {
-      const replies = buildReplies(message.text, bot.flow);
+      const from = message.from || {};
+      const chat = message.chat || {};
+      const replies = buildReplies(message.text, bot.flow, {
+        username: from.username || from.first_name || "",
+        first_name: from.first_name || "",
+        last_name: from.last_name || "",
+        chat_id: String(chat.id),
+        chat_type: chat.type || "",
+        chat_title: chat.title || "",
+        language_code: from.language_code || "",
+        bot_username: bot.username || ""
+      });
       try {
         for (const reply of replies) {
           await telegram(decrypt(bot.token_cipher), "sendMessage", { chat_id: message.chat.id, text: reply });
