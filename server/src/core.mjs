@@ -69,7 +69,7 @@ export function executeFlow(text, flow, variables = {}, initialState = {}) {
         case "gte":
         case "lt":
         case "lte": {
-          const numericPattern = /^[+-]?(?:\d+(?:\\.\d*)?|\\.\d+)(?:[eE][+-]?\d+)?$/;
+          const numericPattern = /^[+-]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][+-]?[0-9]+)?$/;
           if (!numericPattern.test(actual.trim()) || !numericPattern.test(condition.value.trim())) return false;
           const left = Number(actual);
           const right = Number(condition.value);
