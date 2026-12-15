@@ -120,3 +120,11 @@ test("Else If without a previous failed If branch is not selected", () => {
   ];
   assert.deepEqual(buildReplies("hello", flow), ["Default unrelated reply"]);
 });
+
+
+test("flow renders known dynamic Telegram placeholders and preserves unknown ones", () => {
+  const flow = [{ type: "reply", text: "Hello {first_name} (@{username}), your message was: {message}. Chat {chat_id}; bot @{bot_username}; unknown {custom}." }];
+  assert.deepEqual(buildReplies("Hi bot", flow, {
+    first_name: "Sara", username: "sara_1", chat_id: 12345, bot_username: "sample_bot"
+  }), ["Hello Sara (@sara_1), your message was: Hi bot. Chat 12345; bot @sample_bot; unknown {custom}."]);
+});
