@@ -344,9 +344,6 @@ private fun BotStudioApp() {
         blocks = decode(prefs.getString(flowPreferenceKey(selectedBotUsername), null)
             ?: prefs.getString("blocks", null)?.takeIf { selectedBotUsername.isNotBlank() }
             ?: encode(defaults))
-        nextId = (blocks.maxOfOrNull { it.id } ?: 0L) + 1L
-        editing = null
-        previewResult = null
     }
     LaunchedEffect(bots.map { it.username }) {
         if (bots.isNotEmpty() && bots.none { it.username == selectedBotUsername }) {
@@ -357,6 +354,11 @@ private fun BotStudioApp() {
     var nextId by remember { mutableLongStateOf((blocks.maxOfOrNull { it.id } ?: 0L) + 1L) }
     var previewMessage by remember { mutableStateOf("hello") }
     var previewResult by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedBotUsername, blocks) {
+        nextId = (blocks.maxOfOrNull { it.id } ?: 0L) + 1L
+        editing = null
+        previewResult = null
+    }
     fun save(updated: List<FlowBlock>) {
         blocks = updated
         prefs.edit().putString(flowPreferenceKey(selectedBotUsername), encode(updated)).apply()
