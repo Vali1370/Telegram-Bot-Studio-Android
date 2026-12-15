@@ -118,6 +118,7 @@ object ServerApiClient {
                 }
             }
         }
+        require(flow.length() > 0) { "Add and edit at least one Reply block before syncing the workflow." }
         return updateFlow(context, botId, flow)
     }
 
