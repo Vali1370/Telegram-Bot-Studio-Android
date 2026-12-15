@@ -113,8 +113,6 @@ private fun BotStudioApp() {
         }
     }
 }
-private data class FlowBlock(val id: Long, val kind: String, val title: String, val detail: String)
-
 @Composable private fun FlowScreen(en: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("bot_studio_flows", android.content.Context.MODE_PRIVATE) }
@@ -140,6 +138,8 @@ private data class FlowBlock(val id: Long, val kind: String, val title: String, 
     var blocks by remember { mutableStateOf(decode(prefs.getString("blocks", "")?.takeIf { it.isNotBlank() } ?: encode(defaults))) }
     var editing by remember { mutableStateOf<FlowBlock?>(null) }
     var nextId by remember { mutableLongStateOf((blocks.maxOfOrNull { it.id } ?: 0L) + 1L) }
+    var previewMessage by remember { mutableStateOf("hello") }
+    var previewResult by remember { mutableStateOf<String?>(null) }
     fun save(updated: List<FlowBlock>) {
         blocks = updated
         prefs.edit().putString("blocks", encode(updated)).apply()
@@ -210,7 +210,25 @@ private data class FlowBlock(val id: Long, val kind: String, val title: String, 
             }
         }
         Spacer(Modifier.height(10.dp))
-        InfoCard(if (en) "Saved on this device" else "ذخیره‌شده روی دستگاه", if (en) "Your workflow is saved locally. Telegram execution and branching logic will be connected in the next stage." else "گردش کار به‌صورت محلی ذخیره می‌شود. اجرای واقعی تلگرام و منطق شاخه‌ای در مرحله بعد متصل می‌شود.")
+        Text(if (en) "Test your workflow" else "آزمایش گردش کار", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        OutlinedTextField(value = previewMessage, onValueChange = { previewMessage = it; previewResult = null },
+            modifier = Modifier.fillMaxWidth(), label = { Text(if (en) "Sample incoming message" else "پیام ورودی آزمایشی") }, singleLine = true)
+        Button(onClick = {
+            val result = FlowEngine.execute(previewMessage, "test_user", blocks)
+            previewResult = buildString {
+                append(if (result.success) (if (en) "Workflow completed" else "اجرای آزمایشی تمام شد") else (if (en) "Workflow error" else "خطای گردش کار"))
+                result.reply?.let { append("\\n"); append(if (en) "Reply: " else "پاسخ: "); append(it) }
+                result.error?.let { append("\\n"); append(it) }
+                result.trace.forEach { append("\\n• "); append(it) }
+                if (result.success && result.reply == null && result.error == null) append("\\n" + (if (en) "No reply was produced (a condition may not have matched)." else "پاسخی تولید نشد (ممکن است شرط برقرار نبوده باشد)."))
+            }
+        }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(if (en) "Run local test" else "اجرای آزمایشی")
+        }
+        previewResult?.let { resultText ->
+            Text(resultText, color = Color(0xFFB8C7D9), fontSize = 12.sp, modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(12.dp))
+        }
+        InfoCard(if (en) "Saved on this device" else "ذخیره‌شده روی دستگاه", if (en) "Workflow edits are saved locally. This preview runs the flow engine on-device; it does not yet connect to Telegram or send real messages." else "ویرایش‌ها محلی ذخیره می‌شوند. این پیش‌نمایش موتور گردش کار را روی گوشی اجرا می‌کند؛ هنوز به تلگرام وصل نمی‌شود و پیام واقعی نمی‌فرستد.")
     }
     editing?.let { current ->
         var title by remember(current.id) { mutableStateOf(current.title) }
