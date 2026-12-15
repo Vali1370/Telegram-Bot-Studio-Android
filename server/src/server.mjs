@@ -186,6 +186,8 @@ async function handle(req, res) {
         (step.type === "set_variable" && typeof step.name === "string" &&
           /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(step.name) &&
           typeof step.value === "string" && step.value.length <= 1000) ||
+        ((step.type === "reset_variable" || step.type === "delete_variable") &&
+          typeof step.name === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(step.name)) ||
         (step.type === "increment_variable" && typeof step.name === "string" &&
           /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(step.name) &&
           (step.step === undefined || (Number.isInteger(step.step) && step.step >= -2147483648 && step.step <= 2147483647)))
