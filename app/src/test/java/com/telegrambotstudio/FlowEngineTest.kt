@@ -66,6 +66,24 @@ class FlowEngineTest {
         assertEquals(listOf("Fallback"), result.replies)
     }
 
+
+    @Test
+    fun elseBranchRunsOnlyWhenPreviousConditionFails() {
+        val blocks = listOf(
+            FlowBlock(1, "trigger", "Incoming message", ""),
+            FlowBlock(2, "condition", "Contains hello", "contains:hello"),
+            FlowBlock(3, "reply", "Greeting", "Hello"),
+            FlowBlock(4, "else", "Else branch", ""),
+            FlowBlock(5, "reply", "Fallback", "Fallback")
+        )
+
+        val matching = FlowEngine.execute("hello there", "alex", blocks)
+        assertEquals(listOf("Hello"), matching.replies)
+
+        val notMatching = FlowEngine.execute("goodbye", "alex", blocks)
+        assertEquals(listOf("Fallback"), notMatching.replies)
+    }
+
     @Test
     fun workflowWithoutTriggerIsRejected() {
         val result = FlowEngine.execute("Hello", "alex", listOf(FlowBlock(1, "reply", "Reply", "Hi")))
