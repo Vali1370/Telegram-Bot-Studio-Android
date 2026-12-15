@@ -32,18 +32,42 @@ class MainActivity : ComponentActivity() {
 }
 private data class Bot(val name: String, val username: String)
 
+private fun loadSavedBots(context: android.content.Context): List<Bot> = try {
+    val raw = context.getSharedPreferences("bot_studio_bots", android.content.Context.MODE_PRIVATE)
+        .getString("items", "[]") ?: "[]"
+    val array = org.json.JSONArray(raw)
+    (0 until array.length()).map { index ->
+        val item = array.getJSONObject(index)
+        Bot(item.getString("name"), item.getString("username"))
+    }
+} catch (_: Exception) { emptyList() }
+
+private fun saveBots(context: android.content.Context, bots: List<Bot>) {
+    val array = org.json.JSONArray()
+    bots.forEach { bot -> array.put(org.json.JSONObject().put("name", bot.name).put("username", bot.username)) }
+    context.getSharedPreferences("bot_studio_bots", android.content.Context.MODE_PRIVATE)
+        .edit().putString("items", array.toString()).apply()
+}
+
 @Composable
 private fun BotStudioApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     var isEnglish by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAdd by remember { mutableStateOf(false) }
+    var selectedBot by remember { mutableStateOf<Bot?>(null) }
+    var showSendMessage by remember { mutableStateOf(false) }
+    var chatId by remember { mutableStateOf("") }
+    var outgoingMessage by remember { mutableStateOf("") }
+    var sendingMessage by remember { mutableStateOf(false) }
+    var sendStatus by remember { mutableStateOf<String?>(null) }
     var botName by remember { mutableStateOf("") }
     var botUser by remember { mutableStateOf("") }
     var botToken by remember { mutableStateOf("") }
     var connecting by remember { mutableStateOf(false) }
     var connectionMessage by remember { mutableStateOf<String?>(null) }
-    var bots by remember { mutableStateOf(listOf(Bot("Sample Store Bot", "@sample_store_bot"))) }
+    var bots by remember { mutableStateOf(loadSavedBots(context)) }
+    LaunchedEffect(bots) { saveBots(context, bots) }
     val nav = if (isEnglish) listOf("Home", "Bots", "Flow Builder", "Settings") else listOf("خانه", "ربات‌ها", "طراحی ربات", "تنظیمات")
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Navy, surface = Panel)) {
         Scaffold(containerColor = Navy, bottomBar = {
@@ -65,7 +89,13 @@ private fun BotStudioApp() {
                 }
                 when (selectedTab) {
                     0 -> HomeScreen(isEnglish, bots.size, { showAdd = true }, { selectedTab = 2 })
-                    1 -> BotsScreen(isEnglish, bots, { showAdd = true })
+                    1 -> BotsScreen(isEnglish, bots, { showAdd = true }) { bot ->
+                        selectedBot = bot
+                        chatId = ""
+                        outgoingMessage = ""
+                        sendStatus = null
+                        showSendMessage = true
+                    }
                     2 -> FlowScreen(isEnglish)
                     else -> SettingsScreen(isEnglish)
                 }
@@ -111,6 +141,49 @@ private fun BotStudioApp() {
             dismissButton = { TextButton(enabled = !connecting, onClick = { showAdd = false; botToken = ""; connectionMessage = null }) { Text(if (isEnglish) "Cancel" else "انصراف") } },
             containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White
         )
+        if (showSendMessage && selectedBot != null) {
+            AlertDialog(
+                onDismissRequest = { if (!sendingMessage) showSendMessage = false },
+                title = { Text(if (isEnglish) "Send a test message" else "ارسال پیام آزمایشی") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(selectedBot!!.username, color = Muted, fontSize = 12.sp)
+                        OutlinedTextField(chatId, { chatId = it }, label = { Text("Chat ID") }, singleLine = true)
+                        OutlinedTextField(outgoingMessage, { outgoingMessage = it }, label = { Text(if (isEnglish) "Message" else "متن پیام") }, minLines = 2)
+                        Text(if (isEnglish) "The user must first start the bot or add it to a group. Obtain the chat ID from an incoming update." else "کاربر باید ابتدا به ربات پیام بدهد یا ربات را به گروه اضافه کند. شناسه گفتگو را از پیام دریافتی ربات به دست آورید.", color = Muted, fontSize = 11.sp)
+                        sendStatus?.let { Text(it, color = if (it.startsWith("✓")) Color(0xFF81C784) else Color(0xFFFF8A80), fontSize = 12.sp) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !sendingMessage && chatId.isNotBlank() && outgoingMessage.isNotBlank(), onClick = {
+                        val bot = selectedBot ?: return@TextButton
+                        sendingMessage = true
+                        sendStatus = null
+                        Thread {
+                            try {
+                                val token = BotTokenVault.read(context, bot.username)
+                                    ?: throw IllegalStateException("Stored token not found. Remove and add this bot again.")
+                                TelegramBotApi.sendMessage(token, chatId.trim(), outgoingMessage)
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    sendingMessage = false
+                                    sendStatus = if (isEnglish) "✓ Message sent." else "✓ پیام با موفقیت ارسال شد."
+                                }
+                            } catch (error: Exception) {
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    sendingMessage = false
+                                    sendStatus = error.message ?: (if (isEnglish) "Send failed." else "ارسال پیام ناموفق بود.")
+                                }
+                            }
+                        }.start()
+                    }) {
+                        if (sendingMessage) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Text(if (isEnglish) "Send" else "ارسال")
+                    }
+                },
+                dismissButton = { TextButton(enabled = !sendingMessage, onClick = { showSendMessage = false }) { Text(if (isEnglish) "Close" else "بستن") } },
+                containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White
+            )
+        }
     }
 }
 @Composable private fun HomeScreen(en: Boolean, count: Int, add: () -> Unit, builder: () -> Unit) {
@@ -128,7 +201,7 @@ private fun BotStudioApp() {
     InfoCard(if (en) "On-device execution" else "اجرای محلی", if (en) "Runs while Android allows the background service." else "تا زمانی که اندروید اجازه اجرای سرویس پس‌زمینه را بدهد فعال می‌ماند.")
     InfoCard(if (en) "Server execution" else "اجرای سروری", if (en) "Designed for always-on webhook or polling deployment." else "برای اجرای دائمی با وب‌هوک یا پولینگ روی سرور طراحی می‌شود.")
 }
-@Composable private fun BotsScreen(en: Boolean, bots: List<Bot>, add: () -> Unit) {
+@Composable private fun BotsScreen(en: Boolean, bots: List<Bot>, add: () -> Unit, openBot: (Bot) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(if (en) "Manage bots" else "مدیریت ربات‌ها", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         Button(onClick = add) { Icon(Icons.Default.Add, null); Text(if (en) "Add" else "افزودن") }
@@ -136,10 +209,10 @@ private fun BotStudioApp() {
     Spacer(Modifier.height(12.dp))
     if (bots.isEmpty()) InfoCard(if (en) "No bots yet" else "هنوز رباتی اضافه نشده", if (en) "Create your first bot." else "اولین ربات خود را بسازید.")
     bots.forEach { bot ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).background(Panel, RoundedCornerShape(16.dp)).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).background(Panel, RoundedCornerShape(16.dp)).clickable { openBot(bot) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.SmartToy, null, tint = Accent, modifier = Modifier.size(28.dp)); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) { Text(bot.name, color = Color.White, fontWeight = FontWeight.Bold); Text(bot.username, color = Muted, fontSize = 12.sp) }
-            Text(if (en) "Not connected" else "متصل نیست", color = Muted, fontSize = 11.sp)
+            Icon(Icons.Default.Send, contentDescription = if (en) "Send message" else "ارسال پیام", tint = Accent, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -286,7 +359,7 @@ private fun BotStudioApp() {
 @Composable private fun SettingsScreen(en: Boolean) {
     Text(if (en) "Settings" else "تنظیمات", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     InfoCard(if (en) "Language" else "زبان", if (en) "Persian / English — use the switch in the top bar." else "فارسی / انگلیسی — از کلید تغییر زبان بالای صفحه استفاده کنید.")
-    InfoCard(if (en) "Security" else "امنیت", if (en) "Tokens will be stored securely on-device in a later milestone." else "توکن‌ها در مرحله بعد به‌صورت امن روی دستگاه ذخیره می‌شوند.")
+    InfoCard(if (en) "Security" else "امنیت", if (en) "Bot tokens are encrypted with Android Keystore. Bot names and usernames are stored locally." else "توکن ربات‌ها با Android Keystore رمزگذاری می‌شود؛ نام و شناسه ربات‌ها به‌صورت محلی ذخیره می‌شوند.")
     InfoCard(if (en) "About" else "درباره برنامه", "Telegram Bot Studio · 0.1.0")
 }
 @Composable private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
