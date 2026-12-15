@@ -74,14 +74,15 @@ class FlowEngineTest {
             FlowBlock(2, "condition", "Contains hello", "contains:hello"),
             FlowBlock(3, "reply", "Greeting", "Hello"),
             FlowBlock(4, "else", "Else branch", ""),
-            FlowBlock(5, "reply", "Fallback", "Fallback")
+            FlowBlock(5, "reply", "Fallback", "Fallback"),
+            FlowBlock(6, "reply", "Fallback detail", "Please try again")
         )
 
         val matching = FlowEngine.execute("hello there", "alex", blocks)
         assertEquals(listOf("Hello"), matching.replies)
 
         val notMatching = FlowEngine.execute("goodbye", "alex", blocks)
-        assertEquals(listOf("Fallback"), notMatching.replies)
+        assertEquals(listOf("Fallback", "Please try again"), notMatching.replies)
     }
 
     @Test
