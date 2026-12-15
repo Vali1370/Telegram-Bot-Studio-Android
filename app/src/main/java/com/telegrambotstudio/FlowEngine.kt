@@ -46,6 +46,7 @@ object FlowEngine {
             when (block.kind) {
                 "trigger" -> Unit
                 "condition" -> try {
+                    elseNextReply = false
                     val rule = parseRule(block.detail)
                     if (rule == null) trace += "Condition ${block.title}: no rule configured; ignored."
                     else {
@@ -74,7 +75,6 @@ object FlowEngine {
                     if (passed) replies += block.detail.replace("{message}", incomingMessage).replace("{username}", username)
                     if (hasConditions && !elseNextReply) lastConditionMatched = passed
                     pendingRules.clear()
-                    elseNextReply = false
                 }
             }
         }
