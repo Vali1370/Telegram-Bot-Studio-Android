@@ -11,14 +11,31 @@ export function verifySecret(received, expectedHash) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-export function buildReplies(text, flow, variables = {}) {
-  if (typeof text !== "string" || !Array.isArray(flow)) return [];
+export function executeFlow(text, flow, variables = {}, initialState = {}) {
+  if (typeof text !== "string" || !Array.isArray(flow)) return { replies: [], state: {} };
+  const state = Object.fromEntries(Object.entries(initialState || {}).filter(([name, value]) =>
+    /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(name) && typeof value === "string" && value.length <= 1000
+  ).slice(0, 50));
   const replies = [];
   let previousConditionMatched = null;
   let activeBranchMatched = null;
   let activeBranchType = null;
+  const values = () => ({ message: text, ...(variables && typeof variables === "object" ? variables : {}), ...state });
   for (const step of flow) {
-    if (!step || step.type !== "reply" || typeof step.text !== "string") continue;
+    if (!step || typeof step !== "object") continue;
+    if (step.type === "set_variable") {
+      const name = step.name;
+      if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(name) ||
+          typeof step.value !== "string" || step.value.length > 1000) continue;
+      const available = values();
+      const rendered = step.value.replace(/\\{([A-Za-z_][A-Za-z0-9_]{0,39})\\}/g, (token, key) =>
+        Object.prototype.hasOwnProperty.call(available, key) && available[key] != null ? String(available[key]) : token
+      );
+      state[name] = rendered;
+      if (Object.keys(state).length > 50) delete state[Object.keys(state)[0]];
+      continue;
+    }
+    if (step.type !== "reply" || typeof step.text !== "string") continue;
     const conditions = Array.isArray(step.conditions) ? step.conditions : [
       ...(typeof step.contains === "string" ? [{ operator: "contains", value: step.contains }] : []),
       ...(typeof step.equals === "string" ? [{ operator: "equals", value: step.equals }] : []),
@@ -27,7 +44,8 @@ export function buildReplies(text, flow, variables = {}) {
     const conditionsMatch = () => conditions.length > 0 && conditions.every(condition => {
       if (!condition || typeof condition.value !== "string") return false;
       const field = condition.field || "message";
-      const actual = field === "message" ? text : variables?.[field];
+      const available = values();
+      const actual = field === "message" ? text : available[field];
       if (typeof actual !== "string") return false;
       const expected = condition.value.toLocaleLowerCase();
       switch (condition.operator) {
@@ -43,9 +61,7 @@ export function buildReplies(text, flow, variables = {}) {
         activeBranchMatched = previousConditionMatched === false && conditionsMatch();
         previousConditionMatched = previousConditionMatched === true ? true :
           previousConditionMatched === false ? activeBranchMatched : null;
-      } else if (activeBranchType !== "else_if") {
-        activeBranchMatched = false;
-      }
+      } else if (activeBranchType !== "else_if") activeBranchMatched = false;
       activeBranchType = "else_if";
       matches = activeBranchMatched === true;
     } else if (step.branch === "else") {
@@ -60,18 +76,19 @@ export function buildReplies(text, flow, variables = {}) {
       previousConditionMatched = matches;
       activeBranchMatched = matches;
       activeBranchType = "if";
-    } else {
-      matches = true;
-    }
+    } else matches = true;
     if (matches) {
-      const values = { message: text, ...(variables && typeof variables === "object" ? variables : {}) };
-      const rendered = step.text.replace(/\{([A-Za-z_][A-Za-z0-9_]{0,39})\}/g, (token, key) =>
-        Object.prototype.hasOwnProperty.call(values, key) && values[key] != null ? String(values[key]) : token
-      );
-      replies.push(rendered);
+      const available = values();
+      replies.push(step.text.replace(/\\{([A-Za-z_][A-Za-z0-9_]{0,39})\\}/g, (token, key) =>
+        Object.prototype.hasOwnProperty.call(available, key) && available[key] != null ? String(available[key]) : token
+      ));
     }
   }
-  return replies;
+  return { replies, state };
+}
+
+export function buildReplies(text, flow, variables = {}) {
+  return executeFlow(text, flow, variables).replies;
 }
 
 export function buildReply(text, flow) {
