@@ -43,7 +43,8 @@ async function readBody(req) {
 }
 async function telegram(token, method, body) {
   const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30_000)
   });
   const result = await response.json();
   if (!response.ok || !result.ok) throw new Error(result.description || "Telegram API request failed");
