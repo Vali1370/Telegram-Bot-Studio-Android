@@ -344,6 +344,14 @@ private fun BotStudioApp() {
         blocks = decode(prefs.getString(flowPreferenceKey(selectedBotUsername), null)
             ?: prefs.getString("blocks", null)?.takeIf { selectedBotUsername.isNotBlank() }
             ?: encode(defaults))
+        nextId = (blocks.maxOfOrNull { it.id } ?: 0L) + 1L
+        editing = null
+        previewResult = null
+    }
+    LaunchedEffect(bots.map { it.username }) {
+        if (bots.isNotEmpty() && bots.none { it.username == selectedBotUsername }) {
+            selectedBotUsername = bots.first().username
+        }
     }
     var editing by remember { mutableStateOf<FlowBlock?>(null) }
     var nextId by remember { mutableLongStateOf((blocks.maxOfOrNull { it.id } ?: 0L) + 1L) }
@@ -436,10 +444,12 @@ private fun BotStudioApp() {
             val result = FlowEngine.execute(previewMessage, "test_user", blocks)
             previewResult = buildString {
                 append(if (result.success) (if (en) "Workflow completed" else "اجرای آزمایشی تمام شد") else (if (en) "Workflow error" else "خطای گردش کار"))
-                result.reply?.let { append("\\n"); append(if (en) "Reply: " else "پاسخ: "); append(it) }
+                result.replies.forEachIndexed { index, reply ->
+                    append("\\n"); append(if (en) "Reply ${index + 1}: " else "پاسخ ${index + 1}: "); append(reply)
+                }
                 result.error?.let { append("\\n"); append(it) }
                 result.trace.forEach { append("\\n• "); append(it) }
-                if (result.success && result.reply == null && result.error == null) append("\\n" + (if (en) "No reply was produced (a condition may not have matched)." else "پاسخی تولید نشد (ممکن است شرط برقرار نبوده باشد)."))
+                if (result.success && result.replies.isEmpty() && result.error == null) append("\\n" + (if (en) "No reply matched the incoming message." else "هیچ پاسخی با پیام ورودی مطابقت نداشت."))
             }
         }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(if (en) "Run local test" else "اجرای آزمایشی")
