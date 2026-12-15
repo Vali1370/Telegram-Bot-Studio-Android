@@ -74,6 +74,22 @@ object FlowEngine {
                     while (state.size > 50) state.remove(state.keys.first())
                     trace += "Variable '$name' updated."
                 }
+                "increment_variable" -> {
+                    val parts = block.detail.trim().split('=', limit = 2)
+                    val name = parts[0].trim()
+                    if (!name.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) {
+                        return FlowExecutionResult(false, replies, trace, "Variable name must use letters, numbers and underscores (max 40).", state.toMap())
+                    }
+                    val step = if (parts.size == 2) parts[1].trim().toIntOrNull()
+                        ?: return FlowExecutionResult(false, replies, trace, "Increment step must be a whole number.", state.toMap()) else 1
+                    val current = state[name]?.toIntOrNull() ?: 0
+                    val next = try { Math.addExact(current, step) } catch (_: ArithmeticException) {
+                        return FlowExecutionResult(false, replies, trace, "Counter value is out of range.", state.toMap())
+                    }
+                    state[name] = next.toString()
+                    while (state.size > 50) state.remove(state.keys.first())
+                    trace += "Counter '$name' changed to $next."
+                }
                 "condition" -> try {
                     branchReplyGate = null
                     if (pendingRules.isEmpty()) lastConditionMatched = null
