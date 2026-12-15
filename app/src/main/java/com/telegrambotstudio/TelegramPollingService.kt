@@ -11,44 +11,67 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.ConcurrentHashMap
 
 class TelegramPollingService : Service() {
-    private val running = AtomicBoolean(false)
-    private var worker: Thread? = null
-    private var activeBot: String? = null
+    private data class BotWorker(val username: String, @Volatile var stopped: Boolean = false) {
+        @Volatile var thread: Thread? = null
+    }
+
+    private val workers = ConcurrentHashMap<String, BotWorker>()
+    private val lock = Any()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val username = intent?.getStringExtra(EXTRA_BOT_USERNAME)?.trim().orEmpty().removePrefix("@")
         when (intent?.action) {
-            ACTION_STOP -> {
-                running.set(false)
-                worker?.interrupt()
-                stopForeground(STOP_FOREGROUND_REMOVE)
+            ACTION_STOP_ALL -> {
+                synchronized(lock) {
+                    workers.values.forEach { stopWorker(it) }
+                    workers.clear()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                }
                 stopSelf(startId)
-                return START_NOT_STICKY
+            }
+            ACTION_STOP -> {
+                synchronized(lock) {
+                    val key = username.lowercase()
+                    workers[key]?.let { stopWorker(it) }
+                    if (workers.isEmpty()) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf(startId)
+                    } else {
+                        updateNotification()
+                    }
+                }
             }
             ACTION_START -> {
-                val username = intent.getStringExtra(EXTRA_BOT_USERNAME)?.trim().orEmpty().removePrefix("@")
                 if (username.isBlank()) {
                     stopSelf(startId)
                     return START_NOT_STICKY
                 }
-                if (running.get() && activeBot.equals(username, true)) return START_NOT_STICKY
-
-                running.set(false)
-                worker?.interrupt()
-                activeBot = username
-                startForeground(NOTIFICATION_ID, buildNotification(username))
-                running.set(true)
-                worker = Thread({ poll(username) }, "telegram-poll-$username").also { it.start() }
+                synchronized(lock) {
+                    val key = username.lowercase()
+                    if (workers.containsKey(key)) return START_NOT_STICKY
+                    startForeground(NOTIFICATION_ID, buildNotification())
+                    val botWorker = BotWorker(username)
+                    workers[key] = botWorker
+                    botWorker.thread = Thread({ poll(botWorker) }, "telegram-poll-$username").also { it.start() }
+                    updateNotification()
+                }
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun poll(username: String) {
+    private fun stopWorker(worker: BotWorker) {
+        worker.stopped = true
+        worker.thread?.interrupt()
+    }
+
+    private fun poll(botWorker: BotWorker) {
+        val username = botWorker.username
         val currentWorker = Thread.currentThread()
         try {
             val token = BotTokenVault.read(this, username)
@@ -57,38 +80,28 @@ class TelegramPollingService : Service() {
             var offset = prefs.getLong(username.lowercase(), 0L)
             var retryDelayMs = 2_000L
 
-            while (running.get() && !currentWorker.isInterrupted) {
+            while (!botWorker.stopped && !currentWorker.isInterrupted) {
                 try {
                     val updates = TelegramBotApi.getUpdates(token, offset, 10)
                     retryDelayMs = 2_000L
                     for (update in updates) {
-                        if (!running.get() || currentWorker.isInterrupted) break
-
+                        if (botWorker.stopped || currentWorker.isInterrupted) break
                         val flow = FlowEngine.execute(update.text, update.username, loadFlowBlocks())
                         val reply = flow.reply
-                        if (!reply.isNullOrBlank()) {
-                            TelegramBotApi.sendMessage(token, update.chatId, reply)
-                        }
+                        if (!reply.isNullOrBlank()) TelegramBotApi.sendMessage(token, update.chatId, reply)
                         saveConversation(username, update.chatId, update.username, update.text)
-
-                        // Acknowledge an update only after its workflow and reply processing finish.
                         offset = maxOf(offset, update.updateId + 1L)
                         prefs.edit().putLong(username.lowercase(), offset).apply()
                     }
                 } catch (error: Exception) {
-                    if (!running.get() || currentWorker.isInterrupted) break
+                    if (botWorker.stopped || currentWorker.isInterrupted) break
                     val message = error.message ?: "Telegram polling failed"
-                    val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                    manager.notify(NOTIFICATION_ID, buildNotification(username, "Retrying: $message"))
-
+                    updateNotification(" @$username: $message")
                     val normalized = message.lowercase()
                     if (normalized.contains("unauthorized") ||
                         normalized.contains("invalid token") ||
                         normalized.contains("conflict with a webhook") ||
-                        normalized.contains("terminated by other getupdates")) {
-                        break
-                    }
-
+                        normalized.contains("terminated by other getupdates")) break
                     try {
                         Thread.sleep(retryDelayMs)
                     } catch (_: InterruptedException) {
@@ -99,16 +112,19 @@ class TelegramPollingService : Service() {
                 }
             }
         } catch (error: Exception) {
-            if (running.get() && !currentWorker.isInterrupted) {
-                val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                manager.notify(NOTIFICATION_ID, buildNotification(username, error.message ?: "Could not start polling"))
+            if (!botWorker.stopped && !currentWorker.isInterrupted) {
+                updateNotification(" @$username: ${error.message ?: "Unable to start"}")
             }
         } finally {
-            // An older worker must not stop a newer worker after switching bots.
-            if (worker === currentWorker) {
-                running.set(false)
-                stopForeground(STOP_FOREGROUND_DETACH)
-                stopSelf()
+            synchronized(lock) {
+                val key = username.lowercase()
+                if (workers[key] === botWorker) workers.remove(key)
+                if (workers.isEmpty()) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                } else {
+                    updateNotification()
+                }
             }
         }
     }
@@ -137,32 +153,42 @@ class TelegramPollingService : Service() {
         prefs.edit().putString("items", next.toString()).apply()
     }
 
-    private fun buildNotification(username: String, message: String = "Receiving Telegram messages"): Notification {
+    private fun updateNotification(extra: String? = null) {
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(NOTIFICATION_ID, buildNotification(extra))
+    }
+
+    private fun buildNotification(message: String? = null): Notification {
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Bot background activity", NotificationManager.IMPORTANCE_LOW))
         }
-        val stopIntent = Intent(this, TelegramPollingService::class.java).setAction(ACTION_STOP)
+        val names = workers.values.map { "@${it.username}" }.sorted()
+        val title = if (names.isEmpty()) "Telegram Bot Studio" else "Telegram Bot Studio · ${names.joinToString(", ")}"
+        val stopIntent = Intent(this, TelegramPollingService::class.java).setAction(ACTION_STOP_ALL)
         val stopPending = PendingIntent.getService(this, 2, stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("Telegram Bot Studio · @$username")
-            .setContentText(message)
-            .setOngoing(true)
-            .addAction(android.R.drawable.ic_media_pause, "Stop", stopPending)
+            .setContentTitle(title)
+            .setContentText(message ?: if (names.isEmpty()) "No active bots" else "Receiving from ${names.size} bot(s)")
+            .setOngoing(names.isNotEmpty())
+            .addAction(android.R.drawable.ic_media_pause, "Stop all", stopPending)
             .build()
     }
 
     override fun onDestroy() {
-        running.set(false)
-        worker?.interrupt()
+        synchronized(lock) {
+            workers.values.forEach { stopWorker(it) }
+            workers.clear()
+        }
         super.onDestroy()
     }
 
     companion object {
         const val ACTION_START = "com.telegrambotstudio.action.START_POLLING"
         const val ACTION_STOP = "com.telegrambotstudio.action.STOP_POLLING"
+        const val ACTION_STOP_ALL = "com.telegrambotstudio.action.STOP_ALL_POLLING"
         const val EXTRA_BOT_USERNAME = "bot_username"
         private const val CHANNEL_ID = "telegram_bot_runtime"
         private const val NOTIFICATION_ID = 7312
