@@ -108,7 +108,13 @@ async function handle(req, res) {
     const body = await readBody(req);
     if (!Array.isArray(body.flow) || body.flow.length > 200) return json(res, 400, { error: "flow must be an array with at most 200 steps" });
     const safeFlow = body.flow.filter(step => step && step.type === "reply" && typeof step.text === "string" && step.text.length <= 4096)
-      .map(step => ({ type: "reply", text: step.text, ...(typeof step.contains === "string" ? { contains: step.contains.slice(0, 256) } : {}) }));
+      .map(step => ({
+        type: "reply",
+        text: step.text,
+        ...(typeof step.contains === "string" ? { contains: step.contains.slice(0, 256) } : {}),
+        ...(typeof step.equals === "string" ? { equals: step.equals.slice(0, 256) } : {}),
+        ...(typeof step.startsWith === "string" ? { startsWith: step.startsWith.slice(0, 256) } : {})
+      }));
     const result = await pool.query("UPDATE bots SET flow=$2::jsonb WHERE id=$1 RETURNING id", [flowRoute[1], JSON.stringify(safeFlow)]);
     if (!result.rowCount) return json(res, 404, { error: "Bot not found" });
     return json(res, 200, { ok: true, steps: safeFlow.length });
