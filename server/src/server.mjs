@@ -1,7 +1,7 @@
 import http from "node:http";
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import pg from "pg";
-import { sha256, verifySecret, buildReply } from "./core.mjs";
+import { sha256, verifySecret, buildReply, claimWebhookUpdate, releaseWebhookUpdate } from "./core.mjs";
 
 const { Pool } = pg;
 const PORT = Number(process.env.PORT || 8080);
@@ -61,6 +61,15 @@ async function initialize() {
       last_update_at TIMESTAMPTZ
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS telegram_updates (
+      bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+      update_id BIGINT NOT NULL,
+      received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      processed_at TIMESTAMPTZ,
+      PRIMARY KEY (bot_id, update_id)
+    )
+  `);
 }
 async function handle(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
@@ -74,11 +83,27 @@ async function handle(req, res) {
       return json(res, 401, { error: "Invalid webhook secret" });
     }
     const update = await readBody(req);
+    if (!Number.isSafeInteger(update.update_id) || update.update_id < 0) {
+      return json(res, 400, { error: "Invalid Telegram update_id" });
+    }
+    const claimed = await claimWebhookUpdate(pool, bot.id, update.update_id);
+    if (!claimed) return json(res, 200, { ok: true, duplicate: true });
+
     const message = update.message;
     if (message?.chat?.id && typeof message.text === "string") {
       const reply = buildReply(message.text, bot.flow);
-      if (reply) await telegram(decrypt(bot.token_cipher), "sendMessage", { chat_id: message.chat.id, text: reply });
+      if (reply) {
+        try {
+          await telegram(decrypt(bot.token_cipher), "sendMessage", { chat_id: message.chat.id, text: reply });
+        } catch (error) {
+          // Let Telegram retry transient send failures; release the claim first.
+          await releaseWebhookUpdate(pool, bot.id, update.update_id);
+          throw error;
+        }
+      }
     }
+    await pool.query("UPDATE telegram_updates SET processed_at=NOW() WHERE bot_id=$1 AND update_id=$2",
+      [bot.id, update.update_id]);
     await pool.query("UPDATE bots SET last_update_at=NOW() WHERE id=$1", [bot.id]);
     return json(res, 200, { ok: true });
   }
