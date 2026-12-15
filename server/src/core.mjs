@@ -14,6 +14,7 @@ export function verifySecret(received, expectedHash) {
 export function buildReplies(text, flow) {
   if (typeof text !== "string" || !Array.isArray(flow)) return [];
   const replies = [];
+  let previousConditionMatched = null;
   for (const step of flow) {
     if (!step || step.type !== "reply" || typeof step.text !== "string") continue;
     const conditions = Array.isArray(step.conditions) ? step.conditions : [
@@ -21,16 +22,24 @@ export function buildReplies(text, flow) {
       ...(typeof step.equals === "string" ? [{ operator: "equals", value: step.equals }] : []),
       ...(typeof step.startsWith === "string" ? [{ operator: "startsWith", value: step.startsWith }] : [])
     ];
-    const matches = conditions.every(condition => {
-      if (!condition || typeof condition.value !== "string") return false;
-      const expected = condition.value.toLocaleLowerCase();
-      switch (condition.operator) {
-        case "contains": return text.toLocaleLowerCase().includes(expected);
-        case "equals": return text.trim().toLocaleLowerCase() === expected;
-        case "startsWith": return text.trim().toLocaleLowerCase().startsWith(expected);
-        default: return false;
-      }
-    });
+    let matches;
+    if (step.branch === "else") {
+      matches = previousConditionMatched === false;
+    } else if (conditions.length > 0) {
+      matches = conditions.every(condition => {
+        if (!condition || typeof condition.value !== "string") return false;
+        const expected = condition.value.toLocaleLowerCase();
+        switch (condition.operator) {
+          case "contains": return text.toLocaleLowerCase().includes(expected);
+          case "equals": return text.trim().toLocaleLowerCase() === expected;
+          case "startsWith": return text.trim().toLocaleLowerCase().startsWith(expected);
+          default: return false;
+        }
+      });
+      previousConditionMatched = matches;
+    } else {
+      matches = true;
+    }
     if (matches) replies.push(step.text.replaceAll("{message}", text));
   }
   return replies;
