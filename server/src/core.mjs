@@ -65,6 +65,10 @@ export function executeFlow(text, flow, variables = {}, initialState = {}) {
         case "contains": return actual.toLocaleLowerCase().includes(expected);
         case "equals": return actual.trim().toLocaleLowerCase() === expected;
         case "startsWith": return actual.trim().toLocaleLowerCase().startsWith(expected);
+        case "gt": return Number.isFinite(Number(actual)) && Number.isFinite(Number(condition.value)) && Number(actual) > Number(condition.value);
+        case "gte": return Number.isFinite(Number(actual)) && Number.isFinite(Number(condition.value)) && Number(actual) >= Number(condition.value);
+        case "lt": return Number.isFinite(Number(actual)) && Number.isFinite(Number(condition.value)) && Number(actual) < Number(condition.value);
+        case "lte": return Number.isFinite(Number(actual)) && Number.isFinite(Number(condition.value)) && Number(actual) <= Number(condition.value);
         default: return false;
       }
     });
