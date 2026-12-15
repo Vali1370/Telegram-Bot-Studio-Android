@@ -11,7 +11,7 @@ export function verifySecret(received, expectedHash) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-export function buildReplies(text, flow) {
+export function buildReplies(text, flow, variables = {}) {
   if (typeof text !== "string" || !Array.isArray(flow)) return [];
   const replies = [];
   let previousConditionMatched = null;
@@ -60,7 +60,13 @@ export function buildReplies(text, flow) {
     } else {
       matches = true;
     }
-    if (matches) replies.push(step.text.replaceAll("{message}", text));
+    if (matches) {
+      const values = { message: text, ...(variables && typeof variables === "object" ? variables : {}) };
+      const rendered = step.text.replace(/\\{([A-Za-z_][A-Za-z0-9_]{0,39})\\}/g, (token, key) =>
+        Object.prototype.hasOwnProperty.call(values, key) && values[key] != null ? String(values[key]) : token
+      );
+      replies.push(rendered);
+    }
   }
   return replies;
 }
