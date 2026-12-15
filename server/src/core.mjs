@@ -37,7 +37,11 @@ export function buildReplies(text, flow) {
     if (step.branch === "else_if") {
       if (conditions.length > 0) {
         activeBranchMatched = previousConditionMatched === false && conditionsMatch();
-        previousConditionMatched = previousConditionMatched === true || activeBranchMatched;
+        previousConditionMatched = when (previousConditionMatched) {
+          true -> true;
+          false -> activeBranchMatched;
+          null -> null;
+        };
       }
       matches = activeBranchMatched === true;
     } else if (step.branch === "else") {
