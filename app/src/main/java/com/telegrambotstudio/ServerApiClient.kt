@@ -95,10 +95,12 @@ object ServerApiClient {
         val flow = org.json.JSONArray()
         val pendingConditions = mutableListOf<Pair<String, String>>()
         var elseNextReply = false
+        var elseIfNextReply = false
         blocks.forEach { block ->
             when (block.kind) {
                 "condition" -> {
                     elseNextReply = false
+                    elseIfNextReply = false
                     val rule = block.detail.trim()
                     val split = rule.indexOf(':')
                     if (split > 0) {
@@ -113,10 +115,28 @@ object ServerApiClient {
                         if (mapped != null) pendingConditions += mapped
                     }
                 }
-                "else" -> elseNextReply = true
+                "else_if" -> {
+                    elseNextReply = false
+                    elseIfNextReply = true
+                    val rule = block.detail.trim()
+                    val split = rule.indexOf(':')
+                    require(split > 0) { "Else If requires a condition such as contains:word." }
+                    val operator = rule.substring(0, split).trim().lowercase()
+                    val value = rule.substring(split + 1).trim()
+                    val mapped = when (operator) {
+                        "contains" -> "contains" to value
+                        "equals" -> "equals" to value
+                        "startswith" -> "startsWith" to value
+                        else -> null
+                    }
+                    require(mapped != null && value.isNotEmpty()) { "Invalid Else If condition." }
+                    pendingConditions += mapped
+                }
+                "else" -> { elseNextReply = true; elseIfNextReply = false }
                 "reply" -> {
                     val item = JSONObject().put("type", "reply").put("text", block.detail)
                     if (elseNextReply) item.put("branch", "else")
+                    if (elseIfNextReply) item.put("branch", "else_if")
                     if (pendingConditions.isNotEmpty()) {
                         val conditions = org.json.JSONArray()
                         pendingConditions.forEach { (operator, value) ->
