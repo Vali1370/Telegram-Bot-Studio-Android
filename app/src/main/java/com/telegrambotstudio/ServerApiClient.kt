@@ -94,6 +94,7 @@ object ServerApiClient {
     fun syncVisualFlow(context: Context, botId: String, blocks: List<FlowBlock>): Int {
         val flow = org.json.JSONArray()
         val pendingConditions = mutableListOf<Pair<String, String>>()
+        var elseNextReply = false
         blocks.forEach { block ->
             when (block.kind) {
                 "condition" -> {
@@ -111,8 +112,10 @@ object ServerApiClient {
                         if (mapped != null) pendingConditions += mapped
                     }
                 }
+                "else" -> elseNextReply = true
                 "reply" -> {
                     val item = JSONObject().put("type", "reply").put("text", block.detail)
+                    if (elseNextReply) item.put("branch", "else")
                     if (pendingConditions.isNotEmpty()) {
                         val conditions = org.json.JSONArray()
                         pendingConditions.forEach { (operator, value) ->
@@ -122,6 +125,7 @@ object ServerApiClient {
                     }
                     flow.put(item)
                     pendingConditions.clear()
+                    elseNextReply = false
                 }
             }
         }
