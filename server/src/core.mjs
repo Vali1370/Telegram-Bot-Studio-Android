@@ -65,10 +65,20 @@ export function executeFlow(text, flow, variables = {}, initialState = {}) {
         case "contains": return actual.toLocaleLowerCase().includes(expected);
         case "equals": return actual.trim().toLocaleLowerCase() === expected;
         case "startsWith": return actual.trim().toLocaleLowerCase().startsWith(expected);
-        case "gt": return Number.isFinite(Number(actual)) && Number.isFinite(Number(condition.value)) && Number(actual) > Number(condition.value);
-        case "gte": return Number.isFinite(Number(actual)) && Number.isFinite(Number(condition.value)) && Number(actual) >= Number(condition.value);
-        case "lt": return Number.isFinite(Number(actual)) && Number.isFinite(Number(condition.value)) && Number(actual) < Number(condition.value);
-        case "lte": return Number.isFinite(Number(actual)) && Number.isFinite(Number(condition.value)) && Number(actual) <= Number(condition.value);
+        case "gt":
+        case "gte":
+        case "lt":
+        case "lte": {
+          const numericPattern = /^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?$/;
+          if (!numericPattern.test(actual.trim()) || !numericPattern.test(condition.value.trim())) return false;
+          const left = Number(actual);
+          const right = Number(condition.value);
+          if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
+          if (condition.operator === "gt") return left > right;
+          if (condition.operator === "gte") return left >= right;
+          if (condition.operator === "lt") return left < right;
+          return left <= right;
+        }
         default: return false;
       }
     });
@@ -104,16 +114,14 @@ export function executeFlow(text, flow, variables = {}, initialState = {}) {
   return { replies, state };
 }
 
-export function buildReplies(text, flow, variables = {}) {
-  return executeFlow(text, flow, variables).replies;
+export function buildReplies(text, flow, variables = {}, initialState = {}) {
+  return executeFlow(text, flow, variables, initialState).replies;
 }
 
 export function buildReply(text, flow) {
   return buildReplies(text, flow)[0] ?? null;
 }
 
-// A crashed webhook can leave an unprocessed claim behind. Reclaim it after
-// the lease expires; processed updates remain permanently deduplicated.
 export async function claimWebhookUpdate(db, botId, updateId) {
   const result = await db.query(
     `INSERT INTO telegram_updates(bot_id, update_id)
