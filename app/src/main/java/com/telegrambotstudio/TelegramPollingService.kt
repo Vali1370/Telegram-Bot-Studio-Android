@@ -89,7 +89,20 @@ class TelegramPollingService : Service() {
                     retryDelayMs = 2_000L
                     for (update in updates) {
                         if (botWorker.stopped || currentWorker.isInterrupted) break
-                        val flow = FlowEngine.execute(update.text, update.username, loadFlowBlocks(username))
+                        val flow = FlowEngine.execute(
+                            update.text,
+                            update.username.ifBlank { update.firstName },
+                            loadFlowBlocks(username),
+                            mapOf(
+                                "first_name" to update.firstName,
+                                "last_name" to update.lastName,
+                                "chat_id" to update.chatId,
+                                "chat_type" to update.chatType,
+                                "chat_title" to update.chatTitle,
+                                "language_code" to update.languageCode,
+                                "bot_username" to username.removePrefix("@")
+                            )
+                        )
                         flow.replies.forEach { reply ->
                             if (reply.isNotBlank() && !botWorker.stopped) {
                                 TelegramBotApi.sendMessage(token, update.chatId, reply)
