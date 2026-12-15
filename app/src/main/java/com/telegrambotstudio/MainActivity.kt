@@ -93,8 +93,7 @@ private fun BotStudioApp() {
     var outgoingMessage by remember { mutableStateOf("") }
     var sendingMessage by remember { mutableStateOf(false) }
     var sendStatus by remember { mutableStateOf<String?>(null) }
-    var polling by remember { mutableStateOf(false) }
-    var backgroundServiceRunning by remember { mutableStateOf(false) }
+    var activePollingBots by remember { mutableStateOf(setOf<String>()) }
     var pollStatus by remember { mutableStateOf<String?>(null) }
     val pollRunning = remember { AtomicBoolean(false) }
     var botName by remember { mutableStateOf("") }
@@ -210,12 +209,13 @@ private fun BotStudioApp() {
                         OutlinedButton(onClick = {
                             val bot = selectedBot ?: return@OutlinedButton
                             val serviceIntent = android.content.Intent(context, TelegramPollingService::class.java)
-                            if (backgroundServiceRunning) {
+                            val botKey = bot.username.removePrefix("@").lowercase()
+                            if (activePollingBots.contains(botKey)) {
                                 serviceIntent.action = TelegramPollingService.ACTION_STOP
+                                serviceIntent.putExtra(TelegramPollingService.EXTRA_BOT_USERNAME, bot.username)
                                 context.startService(serviceIntent)
-                                backgroundServiceRunning = false
-                                polling = false
-                                pollStatus = if (isEnglish) "Background receiving stopped." else "دریافت پس‌زمینه متوقف شد."
+                                activePollingBots = activePollingBots - botKey
+                                pollStatus = if (isEnglish) "Receiving stopped for this bot." else "دریافت پیام این ربات متوقف شد."
                             } else {
                                 if (android.os.Build.VERSION.SDK_INT >= 33 &&
                                     context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -229,17 +229,16 @@ private fun BotStudioApp() {
                                 serviceIntent.putExtra(TelegramPollingService.EXTRA_BOT_USERNAME, bot.username)
                                 try {
                                     context.startForegroundService(serviceIntent)
-                                    backgroundServiceRunning = true
-                                    polling = true
-                                    pollStatus = if (isEnglish) "Background service started. Keep its notification visible." else "سرویس پس‌زمینه شروع شد؛ اعلان آن را فعال نگه دارید."
+                                    activePollingBots = activePollingBots + botKey
+                                    pollStatus = if (isEnglish) "This bot is receiving in background. Other bots can run too." else "دریافت پیام این ربات در پس‌زمینه فعال شد؛ ربات‌های دیگر هم می‌توانند هم‌زمان اجرا شوند."
                                 } catch (error: Exception) {
                                     pollStatus = error.message ?: "Could not start background service."
                                 }
                             }
                         }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(if (polling) Icons.Default.Stop else Icons.Default.PlayArrow, null)
+                            Icon(if (activePollingBots.contains(selectedBot?.username?.removePrefix("@")?.lowercase())) Icons.Default.Stop else Icons.Default.PlayArrow, null)
                             Spacer(Modifier.width(6.dp))
-                            Text(if (polling) (if (isEnglish) "Stop receiving" else "توقف دریافت") else (if (isEnglish) "Start receiving" else "شروع دریافت"))
+                            Text(if (activePollingBots.contains(selectedBot?.username?.removePrefix("@")?.lowercase())) (if (isEnglish) "Stop this bot" else "توقف همین ربات") else (if (isEnglish) "Start receiving" else "شروع دریافت"))
                         }
                     }
                 },
