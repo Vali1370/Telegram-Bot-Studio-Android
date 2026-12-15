@@ -175,6 +175,23 @@ class FlowEngineTest {
     }
 
     @Test
+    fun resetAndDeleteVariableUpdatePersistentUserState() {
+        val blocks = listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "reset_variable", "Reset visits", "visits"),
+            FlowBlock(3, "delete_variable", "Delete temp", "temp"),
+            FlowBlock(4, "reply", "Show state", "visits={visits}; temp={temp}")
+        )
+        val result = FlowEngine.execute(
+            "hello", "alex", blocks,
+            userState = mapOf("visits" to "12", "temp" to "keep")
+        )
+        assertEquals("0", result.userState["visits"])
+        assertFalse(result.userState.containsKey("temp"))
+        assertEquals(listOf("visits=0; temp={temp}"), result.replies)
+    }
+
+    @Test
     fun numericConditionsComparePersistentVariables() {
         val blocks = listOf(
             FlowBlock(1, "trigger", "Incoming", ""),
