@@ -185,10 +185,14 @@ async function handle(req, res) {
         (step.type === "reply" && typeof step.text === "string" && step.text.length <= 4096) ||
         (step.type === "set_variable" && typeof step.name === "string" &&
           /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(step.name) &&
-          typeof step.value === "string" && step.value.length <= 1000)
+          typeof step.value === "string" && step.value.length <= 1000) ||
+        (step.type === "increment_variable" && typeof step.name === "string" &&
+          /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(step.name) &&
+          (step.step === undefined || (Number.isInteger(step.step) && step.step >= -2147483648 && step.step <= 2147483647)))
       ))
       .map(step => {
         if (step.type === "set_variable") return { type: "set_variable", name: step.name, value: step.value };
+        if (step.type === "increment_variable") return { type: "increment_variable", name: step.name, step: step.step ?? 1 };
         const conditions = Array.isArray(step.conditions)
           ? step.conditions.filter(condition => condition &&
               ["contains", "equals", "startsWith"].includes(condition.operator) &&
