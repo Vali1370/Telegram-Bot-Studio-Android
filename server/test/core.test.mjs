@@ -26,3 +26,29 @@ test("flow supports equals and startsWith conditions", () => {
   assert.equal(buildReply("hello there", [{ type: "reply", startsWith: "hello", text: "Prefix match" }]), "Prefix match");
   assert.equal(buildReply("goodbye", [{ type: "reply", equals: "hello", text: "No" }]), null);
 });
+
+
+test("webhook update claims are atomic and duplicates are rejected", async () => {
+  let inserted = false;
+  const db = {
+    async query(sql, params) {
+      assert.match(sql, /ON CONFLICT\(bot_id, update_id\) DO NOTHING RETURNING update_id/);
+      assert.deepEqual(params, ["bot-1", 42]);
+      if (inserted) return { rowCount: 0, rows: [] };
+      inserted = true;
+      return { rowCount: 1, rows: [{ update_id: 42 }] };
+    }
+  };
+  const { claimWebhookUpdate } = await import("../src/core.mjs");
+  assert.equal(await claimWebhookUpdate(db, "bot-1", 42), true);
+  assert.equal(await claimWebhookUpdate(db, "bot-1", 42), false);
+});
+
+test("failed webhook processing can release its update claim for retry", async () => {
+  const calls = [];
+  const db = { async query(sql, params) { calls.push({ sql, params }); return { rowCount: 1 }; } };
+  const { releaseWebhookUpdate } = await import("../src/core.mjs");
+  await releaseWebhookUpdate(db, "bot-2", 99);
+  assert.match(calls[0].sql, /DELETE FROM telegram_updates/);
+  assert.deepEqual(calls[0].params, ["bot-2", 99]);
+});
