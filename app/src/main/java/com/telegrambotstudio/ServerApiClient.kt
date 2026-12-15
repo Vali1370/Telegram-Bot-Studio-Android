@@ -115,6 +115,11 @@ object ServerApiClient {
                         ?: throw IllegalArgumentException("Counter step must be a whole number.") else 1
                     flow.put(JSONObject().put("type", "increment_variable").put("name", name).put("step", step))
                 }
+                "reset_variable", "delete_variable" -> {
+                    val name = block.detail.trim()
+                    require(name.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) { "Invalid variable name." }
+                    flow.put(JSONObject().put("type", block.kind).put("name", name))
+                }
                 "condition" -> {
                     elseNextReply = false
                     elseIfNextReply = false
