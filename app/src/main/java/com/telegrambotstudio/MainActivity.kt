@@ -405,6 +405,11 @@ private fun BotStudioApp() {
             else "در متن هر پاسخ از {message}، {username}، {first_name}، {last_name}، {chat_id}، {chat_type}، {chat_title}، {language_code} و {bot_username} استفاده کنید. هنگام اجرای ربات، مقدارها از پیام واقعی تلگرام پر می‌شوند."
         )
         InfoCard(
+            if (en) "Persistent user variables" else "متغیرهای ماندگار کاربر",
+            if (en) "Add a Set Variable block with name=value, for example points=10 or visits={visits}. Use {points} in later replies and conditions. Values are saved separately for each bot and Telegram chat on this device."
+            else "بلوک «تنظیم متغیر» را با ساختار name=value اضافه کنید؛ مانند points=10 یا visits={visits}. در پاسخ‌ها و شرط‌های بعدی از {points} استفاده کنید. مقدارها برای هر ربات و هر گفتگوی تلگرام جداگانه روی همین گوشی ذخیره می‌شوند."
+        )
+        InfoCard(
             if (en) "Condition rules" else "راهنمای شرط‌ها",
             if (en) "Use contains:word for message text or first_name:equals:Ali / chat_type:equals:private for Telegram fields. Consecutive conditions combine with AND. Else If uses the same syntax; only the first matching branch runs. Else is the fallback."
             else "برای متن پیام از contains:متن و برای اطلاعات تلگرام از first_name:equals:علی یا chat_type:equals:private استفاده کنید. شرط‌های پشت‌سرهم با AND ترکیب می‌شوند. Else If همین ساختار را می‌پذیرد و فقط اولین شاخهٔ منطبق اجرا می‌شود. Else مسیر جایگزین است."
@@ -426,7 +431,8 @@ private fun BotStudioApp() {
                 Triple("condition", if (en) "+ Condition" else "+ شرط", Color(0xFF13A88A)),
                 Triple("else_if", if (en) "+ Else If" else "+ وگرنه اگر", Color(0xFFB18AE0)),
                 Triple("else", if (en) "+ Else" else "+ در غیر این صورت", Color(0xFF8E7CC3)),
-                Triple("reply", if (en) "+ Reply" else "+ پاسخ", Color(0xFFE6A23C))
+                Triple("reply", if (en) "+ Reply" else "+ پاسخ", Color(0xFFE6A23C)),
+                Triple("set_variable", if (en) "+ Set variable" else "+ متغیر", Color(0xFF4DB6AC))
             ).forEach { (kind, label, _) ->
                 OutlinedButton(onClick = {
                     val title = when (kind) {
@@ -434,6 +440,7 @@ private fun BotStudioApp() {
                         "condition" -> if (en) "Check condition" else "بررسی شرط"
                         "else_if" -> if (en) "Else If branch" else "شاخه وگرنه اگر"
                         "else" -> if (en) "Else branch" else "شاخه در غیر این صورت"
+                        "set_variable" -> if (en) "Set variable" else "تنظیم متغیر"
                         else -> if (en) "Send a reply" else "ارسال پاسخ"
                     }
                     val detail = when (kind) {
@@ -441,6 +448,7 @@ private fun BotStudioApp() {
                         "condition" -> if (en) "Evaluate message text or variables" else "متن پیام یا متغیرها را بررسی می‌کند"
                         "else_if" -> if (en) "Run when previous branches failed and this condition matches" else "اگر شاخه‌های قبلی اجرا نشدند و این شرط برقرار بود اجرا می‌شود"
                         "else" -> if (en) "Run the next reply when all previous conditions fail" else "پاسخ بعدی را وقتی همه شرط‌های قبلی برقرار نیستند اجرا می‌کند"
+                        "set_variable" -> if (en) "Set a persistent value: name=value" else "ذخیره یک مقدار ماندگار: name=value"
                         else -> if (en) "Send a text response to the user" else "یک پاسخ متنی برای کاربر می‌فرستد"
                     }
                     save(blocks + FlowBlock(nextId++, kind, title, detail))
@@ -454,7 +462,7 @@ private fun BotStudioApp() {
             InfoCard(if (en) "Empty workflow" else "گردش کار خالی است", if (en) "Add a trigger, condition or reply block." else "یک بلوک شروع، شرط یا پاسخ اضافه کنید.")
         }
         blocks.forEachIndexed { index, block ->
-            val tint = when (block.kind) { "trigger" -> Accent; "condition" -> Color(0xFF13A88A); "else_if" -> Color(0xFFB18AE0); "else" -> Color(0xFF8E7CC3); else -> Color(0xFFE6A23C) }
+            val tint = when (block.kind) { "trigger" -> Accent; "condition" -> Color(0xFF13A88A); "else_if" -> Color(0xFFB18AE0); "else" -> Color(0xFF8E7CC3); "set_variable" -> Color(0xFF4DB6AC); else -> Color(0xFFE6A23C) }
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(Panel, RoundedCornerShape(14.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(34.dp).background(tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                     Text((index + 1).toString(), color = Color.White, fontWeight = FontWeight.Bold)
