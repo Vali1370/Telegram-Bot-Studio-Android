@@ -15,10 +15,14 @@ export function buildReply(text, flow) {
   if (typeof text !== "string" || !Array.isArray(flow)) return null;
   for (const step of flow) {
     if (!step || step.type !== "reply" || typeof step.text !== "string") continue;
-    const match = step.contains;
-    if (typeof match !== "string" || text.toLocaleLowerCase().includes(match.toLocaleLowerCase())) {
-      return step.text.replaceAll("{message}", text);
-    }
+    const matches = typeof step.contains === "string"
+      ? text.toLocaleLowerCase().includes(step.contains.toLocaleLowerCase())
+      : typeof step.equals === "string"
+        ? text.trim().toLocaleLowerCase() === step.equals.toLocaleLowerCase()
+        : typeof step.startsWith === "string"
+          ? text.trim().toLocaleLowerCase().startsWith(step.startsWith.toLocaleLowerCase())
+          : true;
+    if (matches) return step.text.replaceAll("{message}", text);
   }
   return null;
 }
