@@ -186,6 +186,17 @@ test("server Set Variable validates names and bounds state", () => {
   assert.deepEqual(result.state, {});
 });
 
+test("server reset_variable and delete_variable update persistent state", () => {
+  const flow = [
+    { type: "reset_variable", name: "visits" },
+    { type: "delete_variable", name: "temporary" },
+    { type: "reply", text: "visits={visits}; temporary={temporary}" }
+  ];
+  const result = executeFlow("hello", flow, {}, { visits: "9", temporary: "remove" });
+  assert.deepEqual(result.state, { visits: "0" });
+  assert.deepEqual(result.replies, ["visits=0; temporary={temporary}"]);
+});
+
 test("flow compares numeric user state with gt gte lt and lte operators", () => {
   const cases = [
     ["gt", "6", true], ["gt", "5", false],
