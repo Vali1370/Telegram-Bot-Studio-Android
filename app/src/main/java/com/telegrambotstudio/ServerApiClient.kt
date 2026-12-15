@@ -107,6 +107,14 @@ object ServerApiClient {
                     require(value.length <= 1000) { "Variable value is too long." }
                     flow.put(JSONObject().put("type", "set_variable").put("name", name).put("value", value))
                 }
+                "increment_variable" -> {
+                    val parts = block.detail.trim().split('=', limit = 2)
+                    val name = parts[0].trim()
+                    require(name.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) { "Invalid counter name." }
+                    val step = if (parts.size == 2) parts[1].trim().toIntOrNull()
+                        ?: throw IllegalArgumentException("Counter step must be a whole number.") else 1
+                    flow.put(JSONObject().put("type", "increment_variable").put("name", name).put("step", step))
+                }
                 "condition" -> {
                     elseNextReply = false
                     elseIfNextReply = false
