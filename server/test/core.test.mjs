@@ -91,8 +91,9 @@ test("flow evaluates multiple AND conditions and returns every matching reply", 
 test("flow executes Else reply only when the previous condition fails", () => {
   const flow = [
     { type: "reply", conditions: [{ operator: "contains", value: "hello" }], text: "Greeting" },
-    { type: "reply", branch: "else", text: "Fallback" }
+    { type: "reply", branch: "else", text: "Fallback" },
+    { type: "reply", branch: "else", text: "Please try again" }
   ];
   assert.deepEqual(buildReplies("hello there", flow), ["Greeting"]);
-  assert.deepEqual(buildReplies("goodbye", flow), ["Fallback"]);
+  assert.deepEqual(buildReplies("goodbye", flow), ["Fallback", "Please try again"]);
 });
