@@ -40,6 +40,8 @@ object FlowEngine {
         val trace = mutableListOf("Trigger: incoming message received.")
         val replies = mutableListOf<String>()
         val pendingRules = mutableListOf<Rule>()
+        var lastConditionMatched: Boolean? = null
+        var elseNextReply = false
         for (block in blocks) {
             when (block.kind) {
                 "trigger" -> Unit
@@ -53,15 +55,31 @@ object FlowEngine {
                 } catch (error: IllegalArgumentException) {
                     return FlowExecutionResult(false, replies, trace, error.message)
                 }
+                "else" -> {
+                    elseNextReply = true
+                    trace += "Else branch: the next reply runs only when the previous condition failed."
+                }
                 "reply" -> {
-                    val passed = pendingRules.all { matches(incomingMessage, it) }
-                    trace += if (passed) "Reply block matched." else "Reply block skipped: condition not matched (one or more rules failed)."
+                    val hasConditions = pendingRules.isNotEmpty()
+                    val passed = when {
+                        elseNextReply -> lastConditionMatched == false
+                        hasConditions -> pendingRules.all { matches(incomingMessage, it) }
+                        else -> true
+                    }
+                    if (elseNextReply && lastConditionMatched == null) {
+                        trace += "Else branch skipped: no previous condition result."
+                    } else {
+                        trace += if (passed) "Reply block matched." else "Reply block skipped: branch condition did not match."
+                    }
                     if (passed) replies += block.detail.replace("{message}", incomingMessage).replace("{username}", username)
+                    if (hasConditions && !elseNextReply) lastConditionMatched = passed
                     pendingRules.clear()
+                    elseNextReply = false
                 }
             }
         }
         if (pendingRules.isNotEmpty()) trace += "Warning: condition block(s) at the end have no following reply."
+        if (elseNextReply) trace += "Warning: Else block has no following Reply block."
         trace += "Workflow produced ${replies.size} reply message(s)."
         return FlowExecutionResult(true, replies, trace)
     }
