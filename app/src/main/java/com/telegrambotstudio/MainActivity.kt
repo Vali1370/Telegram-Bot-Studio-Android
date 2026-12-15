@@ -50,6 +50,16 @@ private fun saveBots(context: android.content.Context, bots: List<Bot>) {
         .edit().putString("items", array.toString()).apply()
 }
 
+private fun loadFlowBlocks(context: android.content.Context): List<FlowBlock> = try {
+    val raw = context.getSharedPreferences("bot_studio_flows", android.content.Context.MODE_PRIVATE)
+        .getString("blocks", "[]") ?: "[]"
+    val array = org.json.JSONArray(raw)
+    (0 until array.length()).map { i ->
+        val item = array.getJSONObject(i)
+        FlowBlock(item.getLong("id"), item.getString("kind"), item.getString("title"), item.getString("detail"))
+    }
+} catch (_: Exception) { emptyList() }
+
 @Composable
 private fun BotStudioApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
