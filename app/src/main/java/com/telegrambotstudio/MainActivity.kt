@@ -1,0 +1,158 @@
+package com.telegrambotstudio
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val Navy = Color(0xFF101827)
+private val Panel = Color(0xFF1B2738)
+private val Accent = Color(0xFF6C63FF)
+private val Muted = Color(0xFF9AA8BA)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { BotStudioApp() }
+    }
+}
+private data class Bot(val name: String, val username: String)
+
+@Composable
+private fun BotStudioApp() {
+    var isEnglish by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var showAdd by remember { mutableStateOf(false) }
+    var botName by remember { mutableStateOf("") }
+    var botUser by remember { mutableStateOf("") }
+    var bots by remember { mutableStateOf(listOf(Bot("Sample Store Bot", "@sample_store_bot"))) }
+    val nav = if (isEnglish) listOf("Home", "Bots", "Flow Builder", "Settings") else listOf("خانه", "ربات‌ها", "طراحی ربات", "تنظیمات")
+    MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Navy, surface = Panel)) {
+        Scaffold(containerColor = Navy, bottomBar = {
+            NavigationBar(containerColor = Panel) {
+                val icons = listOf(Icons.Default.Home, Icons.Default.SmartToy, Icons.Default.AccountTree, Icons.Default.Settings)
+                nav.forEachIndexed { index, label ->
+                    NavigationBarItem(selected = selectedTab == index, onClick = { selectedTab = index },
+                        icon = { Icon(icons[index], contentDescription = label) }, label = { Text(label, fontSize = 10.sp) })
+                }
+            }
+        }) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("TELEGRAM", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                        Text(if (isEnglish) "Bot Studio" else "ربات‌ساز تلگرام", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(onClick = { isEnglish = !isEnglish }) { Text(if (isEnglish) "فارسی" else "English", color = Color.White) }
+                }
+                when (selectedTab) {
+                    0 -> HomeScreen(isEnglish, bots.size, { showAdd = true }, { selectedTab = 2 })
+                    1 -> BotsScreen(isEnglish, bots, { showAdd = true })
+                    2 -> FlowScreen(isEnglish)
+                    else -> SettingsScreen(isEnglish)
+                }
+            }
+        }
+        if (showAdd) AlertDialog(
+            onDismissRequest = { showAdd = false },
+            title = { Text(if (isEnglish) "Add a bot" else "افزودن ربات") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(botName, { botName = it }, label = { Text(if (isEnglish) "Bot name" else "نام ربات") }, singleLine = true)
+                OutlinedTextField(botUser, { botUser = it }, label = { Text(if (isEnglish) "Bot username" else "نام کاربری ربات") }, singleLine = true)
+                Text(if (isEnglish) "Secure token connection is coming in the integration milestone. Never share your token." else "اتصال امن توکن در مرحله اتصال تلگرام اضافه می‌شود. توکن خود را منتشر نکنید.", color = Muted, fontSize = 12.sp)
+            } },
+            confirmButton = { TextButton(onClick = {
+                if (botName.isNotBlank()) bots = bots + Bot(botName.trim(), botUser.ifBlank { "@new_bot" })
+                botName = ""; botUser = ""; showAdd = false
+            }) { Text(if (isEnglish) "Save" else "ذخیره") } },
+            dismissButton = { TextButton(onClick = { showAdd = false }) { Text(if (isEnglish) "Cancel" else "انصراف") } },
+            containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White
+        )
+    }
+}
+@Composable private fun HomeScreen(en: Boolean, count: Int, add: () -> Unit, builder: () -> Unit) {
+    Text(if (en) "Your automation workspace" else "فضای مدیریت و اتوماسیون شما", color = Muted)
+    Spacer(Modifier.height(16.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatCard(if (en) "Your bots" else "ربات‌های شما", count.toString(), Modifier.weight(1f))
+        StatCard(if (en) "Runtime" else "وضعیت اجرا", if (en) "Ready" else "آماده‌سازی", Modifier.weight(1f))
+    }
+    Spacer(Modifier.height(20.dp))
+    Text(if (en) "Quick actions" else "دسترسی سریع", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    ActionCard(Icons.Default.Add, if (en) "Create a bot" else "ساخت ربات جدید", if (en) "Add and configure a Telegram bot" else "افزودن و پیکربندی ربات تلگرام", add)
+    ActionCard(Icons.Default.AccountTree, if (en) "Visual flow builder" else "طراحی بصری مکالمه", if (en) "Build conversations with connected blocks" else "ساخت مکالمه با بلوک‌های متصل", builder)
+    Spacer(Modifier.height(12.dp))
+    InfoCard(if (en) "On-device execution" else "اجرای محلی", if (en) "Runs while Android allows the background service." else "تا زمانی که اندروید اجازه اجرای سرویس پس‌زمینه را بدهد فعال می‌ماند.")
+    InfoCard(if (en) "Server execution" else "اجرای سروری", if (en) "Designed for always-on webhook or polling deployment." else "برای اجرای دائمی با وب‌هوک یا پولینگ روی سرور طراحی می‌شود.")
+}
+@Composable private fun BotsScreen(en: Boolean, bots: List<Bot>, add: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (en) "Manage bots" else "مدیریت ربات‌ها", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Button(onClick = add) { Icon(Icons.Default.Add, null); Text(if (en) "Add" else "افزودن") }
+    }
+    Spacer(Modifier.height(12.dp))
+    if (bots.isEmpty()) InfoCard(if (en) "No bots yet" else "هنوز رباتی اضافه نشده", if (en) "Create your first bot." else "اولین ربات خود را بسازید.")
+    bots.forEach { bot ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).background(Panel, RoundedCornerShape(16.dp)).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.SmartToy, null, tint = Accent, modifier = Modifier.size(28.dp)); Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) { Text(bot.name, color = Color.White, fontWeight = FontWeight.Bold); Text(bot.username, color = Muted, fontSize = 12.sp) }
+            Text(if (en) "Not connected" else "متصل نیست", color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+@Composable private fun FlowScreen(en: Boolean) {
+    Text(if (en) "Conversation flow" else "جریان مکالمه ربات", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    Text(if (en) "Starter visual workflow preview" else "پیش‌نمایش اولیه گردش کار بصری", color = Muted, fontSize = 13.sp)
+    Spacer(Modifier.height(18.dp))
+    FlowNode("1", if (en) "Incoming message" else "دریافت پیام", if (en) "Trigger" else "شروع جریان", Accent)
+    Box(Modifier.padding(start = 28.dp).width(2.dp).height(22.dp).background(Accent))
+    FlowNode("2", if (en) "Check condition" else "بررسی شرط", if (en) "If / else" else "اگر / در غیر این صورت", Color(0xFF13A88A))
+    Box(Modifier.padding(start = 28.dp).width(2.dp).height(22.dp).background(Accent))
+    FlowNode("3", if (en) "Send a reply" else "ارسال پاسخ", if (en) "Text message" else "پیام متنی", Color(0xFFE6A23C))
+    Spacer(Modifier.height(16.dp))
+    InfoCard(if (en) "Next milestone" else "مرحله بعد", if (en) "Editable nodes, drag-and-drop connections, conditions and execution engine." else "بلوک‌های قابل ویرایش، اتصال کشیدنی، شرط‌ها و موتور اجرای جریان.")
+}
+@Composable private fun SettingsScreen(en: Boolean) {
+    Text(if (en) "Settings" else "تنظیمات", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    InfoCard(if (en) "Language" else "زبان", if (en) "Persian / English — use the switch in the top bar." else "فارسی / انگلیسی — از کلید تغییر زبان بالای صفحه استفاده کنید.")
+    InfoCard(if (en) "Security" else "امنیت", if (en) "Tokens will be stored securely on-device in a later milestone." else "توکن‌ها در مرحله بعد به‌صورت امن روی دستگاه ذخیره می‌شوند.")
+    InfoCard(if (en) "About" else "درباره برنامه", "Telegram Bot Studio · 0.1.0")
+}
+@Composable private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier.background(Panel, RoundedCornerShape(16.dp)).padding(16.dp)) {
+        Text(label, color = Muted, fontSize = 12.sp); Spacer(Modifier.height(8.dp))
+        Text(value, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+    }
+}
+@Composable private fun ActionCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(Panel, RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Accent, modifier = Modifier.size(28.dp)); Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) { Text(title, color = Color.White, fontWeight = FontWeight.Bold); Text(subtitle, color = Muted, fontSize = 12.sp) }
+        Icon(Icons.Default.ChevronRight, null, tint = Muted)
+    }
+}
+@Composable private fun InfoCard(title: String, body: String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(Panel, RoundedCornerShape(14.dp)).padding(14.dp)) {
+        Text(title, color = Color.White, fontWeight = FontWeight.Bold); Spacer(Modifier.height(4.dp)); Text(body, color = Muted, fontSize = 12.sp)
+    }
+}
+@Composable private fun FlowNode(number: String, title: String, type: String, color: Color) {
+    Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(34.dp).background(color, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) { Text(number, color = Color.White, fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) { Text(title, color = Color.White, fontWeight = FontWeight.Bold); Text(type, color = Muted, fontSize = 11.sp) }
+        Icon(Icons.Default.DragIndicator, null, tint = Muted)
+    }
+}
