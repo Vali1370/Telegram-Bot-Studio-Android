@@ -173,4 +173,20 @@ class FlowEngineTest {
         ), userState = mapOf("count" to "2147483647"))
         assertFalse(overflow.success)
     }
+
+    @Test
+    fun numericConditionsComparePersistentVariables() {
+        val blocks = listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "condition", "Minimum visits", "visits:gte:5"),
+            FlowBlock(3, "reply", "Qualified", "You have {visits} visits")
+        )
+        val matched = FlowEngine.execute("hello", "alex", blocks, userState = mapOf("visits" to "5"))
+        assertEquals(listOf("You have 5 visits"), matched.replies)
+        val notMatched = FlowEngine.execute("hello", "alex", blocks, userState = mapOf("visits" to "4"))
+        assertTrue(notMatched.replies.isEmpty())
+        val invalidNumber = FlowEngine.execute("hello", "alex", blocks, userState = mapOf("visits" to "many"))
+        assertTrue(invalidNumber.replies.isEmpty())
+    }
+
 }
