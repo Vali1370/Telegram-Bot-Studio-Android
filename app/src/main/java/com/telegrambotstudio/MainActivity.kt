@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -33,11 +34,15 @@ private data class Bot(val name: String, val username: String)
 
 @Composable
 private fun BotStudioApp() {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var isEnglish by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAdd by remember { mutableStateOf(false) }
     var botName by remember { mutableStateOf("") }
     var botUser by remember { mutableStateOf("") }
+    var botToken by remember { mutableStateOf("") }
+    var connecting by remember { mutableStateOf(false) }
+    var connectionMessage by remember { mutableStateOf<String?>(null) }
     var bots by remember { mutableStateOf(listOf(Bot("Sample Store Bot", "@sample_store_bot"))) }
     val nav = if (isEnglish) listOf("Home", "Bots", "Flow Builder", "Settings") else listOf("خانه", "ربات‌ها", "طراحی ربات", "تنظیمات")
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Navy, surface = Panel)) {
@@ -71,14 +76,39 @@ private fun BotStudioApp() {
             title = { Text(if (isEnglish) "Add a bot" else "افزودن ربات") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(botName, { botName = it }, label = { Text(if (isEnglish) "Bot name" else "نام ربات") }, singleLine = true)
-                OutlinedTextField(botUser, { botUser = it }, label = { Text(if (isEnglish) "Bot username" else "نام کاربری ربات") }, singleLine = true)
-                Text(if (isEnglish) "Secure token connection is coming in the integration milestone. Never share your token." else "اتصال امن توکن در مرحله اتصال تلگرام اضافه می‌شود. توکن خود را منتشر نکنید.", color = Muted, fontSize = 12.sp)
+                OutlinedTextField(botToken, { botToken = it; connectionMessage = null }, label = { Text(if (isEnglish) "BotFather token" else "توکن دریافتی از BotFather") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                Text(if (isEnglish) "The token is verified with Telegram and encrypted with Android Keystore before it is saved." else "توکن با تلگرام بررسی و پیش از ذخیره با Android Keystore رمزگذاری می‌شود.", color = Muted, fontSize = 12.sp)
+                connectionMessage?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 12.sp) }
             } },
-            confirmButton = { TextButton(onClick = {
-                if (botName.isNotBlank()) bots = bots + Bot(botName.trim(), botUser.ifBlank { "@new_bot" })
-                botName = ""; botUser = ""; showAdd = false
-            }) { Text(if (isEnglish) "Save" else "ذخیره") } },
-            dismissButton = { TextButton(onClick = { showAdd = false }) { Text(if (isEnglish) "Cancel" else "انصراف") } },
+            confirmButton = {
+                TextButton(enabled = !connecting && botToken.isNotBlank(), onClick = {
+                    connecting = true
+                    connectionMessage = null
+                    val submittedToken = botToken.trim()
+                    Thread {
+                        try {
+                            val identity = TelegramBotApi.getMe(submittedToken)
+                            BotTokenVault.save(context, identity.username, submittedToken)
+                            runOnUiThread {
+                                val displayName = botName.trim().ifBlank { identity.firstName }
+                                bots = bots.filterNot { it.username.equals("@" + identity.username, true) } + Bot(displayName, "@" + identity.username)
+                                botName = ""; botUser = ""; botToken = ""
+                                connecting = false
+                                showAdd = false
+                            }
+                        } catch (error: Exception) {
+                            runOnUiThread {
+                                connecting = false
+                                connectionMessage = error.message ?: (if (isEnglish) "Could not connect to Telegram." else "اتصال به تلگرام برقرار نشد.")
+                            }
+                        }
+                    }.start()
+                }) {
+                    if (connecting) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    else Text(if (isEnglish) "Verify & Save" else "بررسی و ذخیره")
+                }
+            },
+            dismissButton = { TextButton(enabled = !connecting, onClick = { showAdd = false; botToken = ""; connectionMessage = null }) { Text(if (isEnglish) "Cancel" else "انصراف") } },
             containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White
         )
     }
