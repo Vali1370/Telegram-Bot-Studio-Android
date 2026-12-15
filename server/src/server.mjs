@@ -148,7 +148,7 @@ async function handle(req, res) {
               typeof condition.value === "string" && condition.value.length > 0 && condition.value.length <= 256)
               .slice(0, 10).map(condition => ({ operator: condition.operator, value: condition.value }))
           : [];
-        return { type: "reply", text: step.text, ...(conditions.length ? { conditions } : {}),
+        return { type: "reply", text: step.text, ...(step.branch === "else" ? { branch: "else" } : {}), ...(conditions.length ? { conditions } : {}),
           ...(typeof step.contains === "string" ? { contains: step.contains.slice(0, 256) } : {}),
           ...(typeof step.equals === "string" ? { equals: step.equals.slice(0, 256) } : {}),
           ...(typeof step.startsWith === "string" ? { startsWith: step.startsWith.slice(0, 256) } : {}) };
