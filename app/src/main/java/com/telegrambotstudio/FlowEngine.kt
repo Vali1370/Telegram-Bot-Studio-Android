@@ -13,25 +13,30 @@ data class FlowExecutionResult(
 }
 
 object FlowEngine {
-    private data class Rule(val operator: String, val expected: String)
+    private data class Rule(val field: String, val operator: String, val expected: String)
 
     private fun parseRule(detail: String): Rule? {
-        val separator = detail.indexOf(':')
-        if (separator <= 0) return null
-        val operator = detail.substring(0, separator).trim().lowercase()
-        val expected = detail.substring(separator + 1).trim()
+        val parts = detail.split(':', limit = 3)
+        if (parts.size < 2) return null
+        val field = if (parts.size == 3) parts[0].trim().lowercase() else "message"
+        val operator = if (parts.size == 3) parts[1].trim().lowercase() else parts[0].trim().lowercase()
+        val expected = parts.last().trim()
+        require(field == "message" || field.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) { "Invalid condition field '$field'." }
         require(operator in setOf("contains", "equals", "startswith")) {
             "Unknown condition '$operator'. Use contains:, equals: or startsWith:."
         }
         require(expected.isNotEmpty()) { "Condition value cannot be empty." }
-        return Rule(operator, expected)
+        return Rule(field, operator, expected)
     }
 
-    private fun matches(message: String, rule: Rule): Boolean = when (rule.operator) {
-        "contains" -> message.contains(rule.expected, ignoreCase = true)
-        "equals" -> message.trim().equals(rule.expected, ignoreCase = true)
-        "startswith" -> message.trim().startsWith(rule.expected, ignoreCase = true)
-        else -> false
+    private fun matches(message: String, rule: Rule, variables: Map<String, String>): Boolean {
+        val actual = if (rule.field == "message") message else variables[rule.field] ?: return false
+        return when (rule.operator) {
+            "contains" -> actual.contains(rule.expected, ignoreCase = true)
+            "equals" -> actual.trim().equals(rule.expected, ignoreCase = true)
+            "startswith" -> actual.trim().startsWith(rule.expected, ignoreCase = true)
+            else -> false
+        }
     }
 
     fun execute(
@@ -65,7 +70,7 @@ object FlowEngine {
                 "else_if" -> try {
                     val rule = parseRule(block.detail)
                         ?: throw IllegalArgumentException("Else If requires a condition such as contains:word.")
-                    val allowed = lastConditionMatched == false && matches(incomingMessage, rule)
+                    val allowed = lastConditionMatched == false && matches(incomingMessage, rule, variables)
                     lastConditionMatched = when (lastConditionMatched) {
                         true -> true
                         false -> allowed
@@ -85,7 +90,7 @@ object FlowEngine {
                 "reply" -> {
                     val hasConditions = pendingRules.isNotEmpty()
                     val passed = branchReplyGate ?: if (hasConditions) {
-                        pendingRules.all { matches(incomingMessage, it) }
+                        pendingRules.all { matches(incomingMessage, it, variables) }
                     } else true
                     if (branchReplyGate == null && hasConditions) {
                         lastConditionMatched = passed
