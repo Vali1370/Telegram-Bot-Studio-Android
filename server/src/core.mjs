@@ -48,6 +48,13 @@ export function executeFlow(text, flow, variables = {}, initialState = {}) {
       if (Object.keys(state).length > 50) delete state[Object.keys(state)[0]];
       continue;
     }
+    if (step.type === "reset_variable" || step.type === "delete_variable") {
+      const name = step.name;
+      if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(name)) continue;
+      if (step.type === "reset_variable") state[name] = "0";
+      else delete state[name];
+      continue;
+    }
     if (step.type !== "reply" || typeof step.text !== "string") continue;
     const conditions = Array.isArray(step.conditions) ? step.conditions : [
       ...(typeof step.contains === "string" ? [{ operator: "contains", value: step.contains }] : []),
