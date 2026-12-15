@@ -56,3 +56,34 @@ test("failed webhook processing can release its update claim for retry", async (
   assert.match(calls[0].sql, /DELETE FROM telegram_updates/);
   assert.deepEqual(calls[0].params, ["bot-2", 99]);
 });
+
+
+test("flow evaluates multiple AND conditions and returns every matching reply", async () => {
+  const flow = [
+    { type: "reply", conditions: [
+      { operator: "contains", value: "hello" },
+      { operator: "startsWith", value: "hello" }
+    ], text: "First {message}" },
+    { type: "reply", conditions: [
+      { operator: "contains", value: "bot" }
+    ], text: "Second" },
+    { type: "reply", conditions: [
+      { operator: "equals", value: "goodbye" }
+    ], text: "Not matched" },
+    { type: "reply", text: "Default" }
+  ];
+  const { buildReplies } = await import("../src/core.mjs");
+  assert.deepEqual(buildReplies("hello bot", flow), ["First hello bot", "Second", "Default"]);
+  assert.deepEqual(buildReplies("hello", [
+    { type: "reply", conditions: [
+      { operator: "contains", value: "hello" },
+      { operator: "equals", value: "hello" }
+    ], text: "Both match" }
+  ]), ["Both match"]);
+  assert.deepEqual(buildReplies("hello there", [
+    { type: "reply", conditions: [
+      { operator: "contains", value: "hello" },
+      { operator: "equals", value: "hello" }
+    ], text: "Must not match" }
+  ]), []);
+});
