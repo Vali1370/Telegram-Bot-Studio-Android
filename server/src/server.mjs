@@ -103,6 +103,7 @@ async function handle(req, res) {
     if (message?.chat?.id && typeof message.text === "string") {
       const from = message.from || {};
       const chat = message.chat || {};
+      const stateScope = `${chat.id}:${from.id || chat.id}`;
       const variables = {
         username: from.username || from.first_name || "",
         first_name: from.first_name || "",
@@ -117,9 +118,9 @@ async function handle(req, res) {
       try {
         await client.query("BEGIN");
         // Serialize updates for this bot/chat so concurrent webhooks cannot overwrite state.
-        await client.query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))", [bot.id, String(chat.id)]);
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))", [bot.id, stateScope]);
         const stored = await client.query("SELECT state FROM bot_chat_state WHERE bot_id=$1 AND chat_id=$2 FOR UPDATE",
-          [bot.id, String(chat.id)]);
+          [bot.id, stateScope]);
         const execution = executeFlow(message.text, bot.flow, variables, stored.rows[0]?.state || {});
         for (const reply of execution.replies) {
           await telegram(decrypt(bot.token_cipher), "sendMessage", { chat_id: chat.id, text: reply });
@@ -128,7 +129,7 @@ async function handle(req, res) {
           `INSERT INTO bot_chat_state(bot_id, chat_id, state, updated_at)
            VALUES($1,$2,$3::jsonb,NOW())
            ON CONFLICT(bot_id, chat_id) DO UPDATE SET state=EXCLUDED.state, updated_at=NOW()`,
-          [bot.id, String(chat.id), JSON.stringify(execution.state)]
+          [bot.id, stateScope, JSON.stringify(execution.state)]
         );
         await client.query("UPDATE telegram_updates SET processed_at=NOW() WHERE bot_id=$1 AND update_id=$2",
           [bot.id, update.update_id]);
