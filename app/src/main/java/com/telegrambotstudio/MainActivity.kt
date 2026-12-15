@@ -433,7 +433,8 @@ private fun BotStudioApp() {
                 Triple("else_if", if (en) "+ Else If" else "+ وگرنه اگر", Color(0xFFB18AE0)),
                 Triple("else", if (en) "+ Else" else "+ در غیر این صورت", Color(0xFF8E7CC3)),
                 Triple("reply", if (en) "+ Reply" else "+ پاسخ", Color(0xFFE6A23C)),
-                Triple("set_variable", if (en) "+ Set variable" else "+ متغیر", Color(0xFF4DB6AC))
+                Triple("set_variable", if (en) "+ Set variable" else "+ متغیر", Color(0xFF4DB6AC)),
+                Triple("increment_variable", if (en) "+ Counter" else "+ شمارنده", Color(0xFF80CBC4))
             ).forEach { (kind, label, _) ->
                 OutlinedButton(onClick = {
                     val title = when (kind) {
@@ -442,6 +443,7 @@ private fun BotStudioApp() {
                         "else_if" -> if (en) "Else If branch" else "شاخه وگرنه اگر"
                         "else" -> if (en) "Else branch" else "شاخه در غیر این صورت"
                         "set_variable" -> if (en) "Set variable" else "تنظیم متغیر"
+                        "increment_variable" -> if (en) "Increment counter" else "افزایش شمارنده"
                         else -> if (en) "Send a reply" else "ارسال پاسخ"
                     }
                     val detail = when (kind) {
@@ -450,6 +452,7 @@ private fun BotStudioApp() {
                         "else_if" -> if (en) "Run when previous branches failed and this condition matches" else "اگر شاخه‌های قبلی اجرا نشدند و این شرط برقرار بود اجرا می‌شود"
                         "else" -> if (en) "Run the next reply when all previous conditions fail" else "پاسخ بعدی را وقتی همه شرط‌های قبلی برقرار نیستند اجرا می‌کند"
                         "set_variable" -> if (en) "Set a persistent value: name=value" else "ذخیره یک مقدار ماندگار: name=value"
+                        "increment_variable" -> if (en) "Increase a saved integer counter: name or name=step (default 1)" else "افزایش شمارنده عددی ذخیره‌شده: name یا name=step (پیش‌فرض ۱)"
                         else -> if (en) "Send a text response to the user" else "یک پاسخ متنی برای کاربر می‌فرستد"
                     }
                     save(blocks + FlowBlock(nextId++, kind, title, detail))
@@ -463,7 +466,7 @@ private fun BotStudioApp() {
             InfoCard(if (en) "Empty workflow" else "گردش کار خالی است", if (en) "Add a trigger, condition or reply block." else "یک بلوک شروع، شرط یا پاسخ اضافه کنید.")
         }
         blocks.forEachIndexed { index, block ->
-            val tint = when (block.kind) { "trigger" -> Accent; "condition" -> Color(0xFF13A88A); "else_if" -> Color(0xFFB18AE0); "else" -> Color(0xFF8E7CC3); "set_variable" -> Color(0xFF4DB6AC); else -> Color(0xFFE6A23C) }
+            val tint = when (block.kind) { "trigger" -> Accent; "condition" -> Color(0xFF13A88A); "else_if" -> Color(0xFFB18AE0); "else" -> Color(0xFF8E7CC3); "set_variable" -> Color(0xFF4DB6AC); "increment_variable" -> Color(0xFF80CBC4); else -> Color(0xFFE6A23C) }
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(Panel, RoundedCornerShape(14.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(34.dp).background(tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                     Text((index + 1).toString(), color = Color.White, fontWeight = FontWeight.Bold)
