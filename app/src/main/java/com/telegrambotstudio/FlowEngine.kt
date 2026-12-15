@@ -41,12 +41,12 @@ object FlowEngine {
         val replies = mutableListOf<String>()
         val pendingRules = mutableListOf<Rule>()
         var lastConditionMatched: Boolean? = null
-        var elseNextReply = false
+        var branchReplyGate: Boolean? = null
         for (block in blocks) {
             when (block.kind) {
                 "trigger" -> Unit
                 "condition" -> try {
-                    elseNextReply = false
+                    branchReplyGate = null
                     val rule = parseRule(block.detail)
                     if (rule == null) trace += "Condition ${block.title}: no rule configured; ignored."
                     else {
@@ -56,30 +56,40 @@ object FlowEngine {
                 } catch (error: IllegalArgumentException) {
                     return FlowExecutionResult(false, replies, trace, error.message)
                 }
+                "else_if" -> try {
+                    val rule = parseRule(block.detail)
+                        ?: throw IllegalArgumentException("Else If requires a condition such as contains:word.")
+                    val allowed = lastConditionMatched == false && matches(incomingMessage, rule)
+                    lastConditionMatched = (lastConditionMatched == true) || allowed
+                    branchReplyGate = allowed
+                    trace += "Else If branch: ${if (allowed) "matched" else "not selected"}."
+                } catch (error: IllegalArgumentException) {
+                    return FlowExecutionResult(false, replies, trace, error.message)
+                }
                 "else" -> {
-                    elseNextReply = true
-                    trace += "Else branch: the next reply runs only when the previous condition failed."
+                    val allowed = lastConditionMatched == false
+                    branchReplyGate = allowed
+                    trace += "Else branch: ${if (allowed) "selected" else "skipped"}."
                 }
                 "reply" -> {
                     val hasConditions = pendingRules.isNotEmpty()
-                    val passed = when {
-                        elseNextReply -> lastConditionMatched == false
-                        hasConditions -> pendingRules.all { matches(incomingMessage, it) }
-                        else -> true
-                    }
-                    if (elseNextReply && lastConditionMatched == null) {
-                        trace += "Else branch skipped: no previous condition result."
+                    val passed = branchReplyGate ?: if (hasConditions) {
+                        pendingRules.all { matches(incomingMessage, it) }
+                    } else true
+                    if (branchReplyGate == null && hasConditions) {
+                        lastConditionMatched = passed
+                        trace += if (passed) "If condition matched." else "If condition did not match."
+                    } else if (branchReplyGate == null) {
+                        trace += "Unconditional reply."
                     } else {
-                        trace += if (passed) "Reply block matched." else "Reply block skipped: condition not matched."
+                        trace += if (passed) "Branch reply matched." else "Branch reply skipped."
                     }
                     if (passed) replies += block.detail.replace("{message}", incomingMessage).replace("{username}", username)
-                    if (hasConditions && !elseNextReply) lastConditionMatched = passed
                     pendingRules.clear()
                 }
             }
         }
         if (pendingRules.isNotEmpty()) trace += "Warning: condition block(s) at the end have no following reply."
-        if (elseNextReply) trace += "Warning: Else block has no following Reply block."
         trace += "Workflow produced ${replies.size} reply message(s)."
         return FlowExecutionResult(true, replies, trace)
     }
