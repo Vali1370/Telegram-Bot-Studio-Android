@@ -89,7 +89,7 @@ class TelegramPollingService : Service() {
                     retryDelayMs = 2_000L
                     for (update in updates) {
                         if (botWorker.stopped || currentWorker.isInterrupted) break
-                        val flow = FlowEngine.execute(update.text, update.username, loadFlowBlocks())
+                        val flow = FlowEngine.execute(update.text, update.username, loadFlowBlocks(username))
                         val reply = flow.reply
                         if (!reply.isNullOrBlank()) TelegramBotApi.sendMessage(token, update.chatId, reply)
                         saveConversation(username, update.chatId, update.username, update.text)
@@ -133,9 +133,10 @@ class TelegramPollingService : Service() {
         }
     }
 
-    private fun loadFlowBlocks(): List<FlowBlock> = try {
-        val raw = getSharedPreferences("bot_studio_flows", MODE_PRIVATE)
-            .getString("blocks", "[]") ?: "[]"
+    private fun loadFlowBlocks(username: String): List<FlowBlock> = try {
+        val prefs = getSharedPreferences("bot_studio_flows", MODE_PRIVATE)
+        val key = "bot_" + username.removePrefix("@").lowercase()
+        val raw = prefs.getString(key, null) ?: prefs.getString("blocks", "[]") ?: "[]"
         val array = JSONArray(raw)
         (0 until array.length()).map { index ->
             val item = array.getJSONObject(index)
