@@ -195,8 +195,8 @@ async function handle(req, res) {
         if (step.type === "increment_variable") return { type: "increment_variable", name: step.name, step: step.step ?? 1 };
         const conditions = Array.isArray(step.conditions)
           ? step.conditions.filter(condition => condition &&
-              ["contains", "equals", "startsWith"].includes(condition.operator) &&
-              ["message", "username", "first_name", "last_name", "chat_id", "chat_type", "chat_title", "language_code", "bot_username"].includes(condition.field || "message") &&
+              ["contains", "equals", "startsWith", "gt", "gte", "lt", "lte"].includes(condition.operator) &&
+              (["message", "username", "first_name", "last_name", "chat_id", "chat_type", "chat_title", "language_code", "bot_username"].includes(condition.field || "message") || /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(condition.field || "")) &&
               typeof condition.value === "string" && condition.value.length > 0 && condition.value.length <= 256)
               .slice(0, 10).map(condition => ({ field: condition.field || "message", operator: condition.operator, value: condition.value }))
           : [];
