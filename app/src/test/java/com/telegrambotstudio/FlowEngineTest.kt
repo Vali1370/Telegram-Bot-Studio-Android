@@ -113,4 +113,22 @@ class FlowEngineTest {
         assertEquals(listOf("Fallback"), FlowEngine.execute("goodbye", "user", blocks).replies)
     }
 
+    
+    @Test
+    fun replyRendersDynamicTelegramVariables() {
+        val blocks = listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "reply", "Greeting", "Hello {first_name} (@{username}), chat {chat_id}, bot @{bot_username}; {message}")
+        )
+        val result = FlowEngine.execute(
+            "Hello bot", "sara",
+            blocks,
+            mapOf("first_name" to "Sara", "chat_id" to "12345", "bot_username" to "sample_bot")
+        )
+        assertEquals(
+            listOf("Hello Sara (@sara), chat 12345, bot @sample_bot; Hello bot"),
+            result.replies
+        )
+    }
+
 }
