@@ -20,3 +20,9 @@ test("flow returns matching reply and substitutes incoming message", () => {
 test("flow supports a default reply", () => {
   assert.equal(buildReply("anything", [{ type: "reply", text: "Welcome" }]), "Welcome");
 });
+
+test("flow supports equals and startsWith conditions", () => {
+  assert.equal(buildReply("HELLO", [{ type: "reply", equals: "hello", text: "Exact match" }]), "Exact match");
+  assert.equal(buildReply("hello there", [{ type: "reply", startsWith: "hello", text: "Prefix match" }]), "Prefix match");
+  assert.equal(buildReply("goodbye", [{ type: "reply", equals: "hello", text: "No" }]), null);
+});
