@@ -15,6 +15,7 @@ export function buildReplies(text, flow) {
   if (typeof text !== "string" || !Array.isArray(flow)) return [];
   const replies = [];
   let previousConditionMatched = null;
+  let activeBranchMatched = null;
   for (const step of flow) {
     if (!step || step.type !== "reply" || typeof step.text !== "string") continue;
     const conditions = Array.isArray(step.conditions) ? step.conditions : [
@@ -22,21 +23,30 @@ export function buildReplies(text, flow) {
       ...(typeof step.equals === "string" ? [{ operator: "equals", value: step.equals }] : []),
       ...(typeof step.startsWith === "string" ? [{ operator: "startsWith", value: step.startsWith }] : [])
     ];
+    const conditionsMatch = () => conditions.length > 0 && conditions.every(condition => {
+      if (!condition || typeof condition.value !== "string") return false;
+      const expected = condition.value.toLocaleLowerCase();
+      switch (condition.operator) {
+        case "contains": return text.toLocaleLowerCase().includes(expected);
+        case "equals": return text.trim().toLocaleLowerCase() === expected;
+        case "startsWith": return text.trim().toLocaleLowerCase().startsWith(expected);
+        default: return false;
+      }
+    });
     let matches;
-    if (step.branch === "else") {
-      matches = previousConditionMatched === false;
+    if (step.branch === "else_if") {
+      if (conditions.length > 0) {
+        activeBranchMatched = previousConditionMatched === false && conditionsMatch();
+        previousConditionMatched = previousConditionMatched === true || activeBranchMatched;
+      }
+      matches = activeBranchMatched === true;
+    } else if (step.branch === "else") {
+      activeBranchMatched = previousConditionMatched === false;
+      matches = activeBranchMatched;
     } else if (conditions.length > 0) {
-      matches = conditions.every(condition => {
-        if (!condition || typeof condition.value !== "string") return false;
-        const expected = condition.value.toLocaleLowerCase();
-        switch (condition.operator) {
-          case "contains": return text.toLocaleLowerCase().includes(expected);
-          case "equals": return text.trim().toLocaleLowerCase() === expected;
-          case "startsWith": return text.trim().toLocaleLowerCase().startsWith(expected);
-          default: return false;
-        }
-      });
+      matches = conditionsMatch();
       previousConditionMatched = matches;
+      activeBranchMatched = matches;
     } else {
       matches = true;
     }
