@@ -124,9 +124,16 @@ async function handle(req, res) {
     const id = randomBytes(18).toString("base64url");
     const secret = randomBytes(32).toString("base64url");
     const webhookUrl = `${PUBLIC_BASE_URL}/webhooks/telegram/${id}`;
-    await telegram(body.token, "setWebhook", { url: webhookUrl, secret_token: secret, allowed_updates: ["message"] });
+    // Persist the bot first so Telegram cannot deliver to an unknown bot ID.
     await pool.query("INSERT INTO bots(id, username, token_cipher, webhook_secret_hash) VALUES($1,$2,$3,$4)",
       [id, identity.username, encrypt(body.token), sha256(secret)]);
+    try {
+      await telegram(body.token, "setWebhook", { url: webhookUrl, secret_token: secret, allowed_updates: ["message"] });
+    } catch (error) {
+      // Roll back the local registration if Telegram rejects the webhook.
+      await pool.query("DELETE FROM bots WHERE id=$1", [id]);
+      throw error;
+    }
     return json(res, 201, { id, username: identity.username, webhookUrl, status: "webhook_registered" });
   }
   const flowRoute = url.pathname.match(/^\/api\/bots\/([A-Za-z0-9_-]{1,80})\/flow$/);
