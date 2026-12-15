@@ -98,6 +98,15 @@ object ServerApiClient {
         var elseIfNextReply = false
         blocks.forEach { block ->
             when (block.kind) {
+                "set_variable" -> {
+                    val split = block.detail.indexOf('=')
+                    require(split > 0) { "Use variable syntax name=value." }
+                    val name = block.detail.substring(0, split).trim()
+                    val value = block.detail.substring(split + 1)
+                    require(name.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) { "Invalid variable name." }
+                    require(value.length <= 1000) { "Variable value is too long." }
+                    flow.put(JSONObject().put("type", "set_variable").put("name", name).put("value", value))
+                }
                 "condition" -> {
                     elseNextReply = false
                     elseIfNextReply = false
