@@ -30,6 +30,7 @@ class TelegramPollingService : Service() {
                 synchronized(lock) {
                     workers.values.forEach { stopWorker(it) }
                     workers.clear()
+                    persistActiveWorkers()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                 }
                 stopSelf(startId)
@@ -37,7 +38,8 @@ class TelegramPollingService : Service() {
             ACTION_STOP -> {
                 synchronized(lock) {
                     val key = username.lowercase()
-                    workers[key]?.let { stopWorker(it) }
+                    workers[key]?.let { stopWorker(it); workers.remove(key) }
+                    persistActiveWorkers()
                     if (workers.isEmpty()) {
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf(startId)
@@ -57,6 +59,7 @@ class TelegramPollingService : Service() {
                     startForeground(NOTIFICATION_ID, buildNotification())
                     val botWorker = BotWorker(username)
                     workers[key] = botWorker
+                    persistActiveWorkers()
                     botWorker.thread = Thread({ poll(botWorker) }, "telegram-poll-$username").also { it.start() }
                     updateNotification()
                 }
@@ -119,6 +122,7 @@ class TelegramPollingService : Service() {
             synchronized(lock) {
                 val key = username.lowercase()
                 if (workers[key] === botWorker) workers.remove(key)
+                persistActiveWorkers()
                 if (workers.isEmpty()) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
@@ -153,6 +157,13 @@ class TelegramPollingService : Service() {
         prefs.edit().putString("items", next.toString()).apply()
     }
 
+    private fun persistActiveWorkers() {
+        val names = JSONArray()
+        workers.values.map { it.username.lowercase() }.distinct().sorted().forEach { names.put(it) }
+        getSharedPreferences(PREFS_ACTIVE_BOTS, MODE_PRIVATE).edit()
+            .putString(KEY_ACTIVE_BOTS, names.toString()).apply()
+    }
+
     private fun updateNotification(extra: String? = null) {
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, buildNotification(extra))
@@ -181,6 +192,7 @@ class TelegramPollingService : Service() {
         synchronized(lock) {
             workers.values.forEach { stopWorker(it) }
             workers.clear()
+            persistActiveWorkers()
         }
         super.onDestroy()
     }
@@ -190,6 +202,8 @@ class TelegramPollingService : Service() {
         const val ACTION_STOP = "com.telegrambotstudio.action.STOP_POLLING"
         const val ACTION_STOP_ALL = "com.telegrambotstudio.action.STOP_ALL_POLLING"
         const val EXTRA_BOT_USERNAME = "bot_username"
+        const val PREFS_ACTIVE_BOTS = "telegram_active_bots"
+        const val KEY_ACTIVE_BOTS = "active_usernames"
         private const val CHANNEL_ID = "telegram_bot_runtime"
         private const val NOTIFICATION_ID = 7312
     }
