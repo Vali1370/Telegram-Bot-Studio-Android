@@ -115,6 +115,21 @@ class FlowEngineTest {
 
     
     @Test
+    fun conditionsCanMatchTelegramMetadataFields() {
+        val blocks = listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "condition", "Private chat", "chat_type:equals:private"),
+            FlowBlock(3, "condition", "First name", "first_name:startsWith:Sa"),
+            FlowBlock(4, "reply", "Welcome", "Welcome {first_name}")
+        )
+        val result = FlowEngine.execute("hello", "sara", blocks,
+            mapOf("chat_type" to "private", "first_name" to "Sara"))
+        assertEquals(listOf("Welcome Sara"), result.replies)
+        assertTrue(FlowEngine.execute("hello", "sara", blocks,
+            mapOf("chat_type" to "group", "first_name" to "Sara")).replies.isEmpty())
+    }
+
+    @Test
     fun replyRendersDynamicTelegramVariables() {
         val blocks = listOf(
             FlowBlock(1, "trigger", "Incoming", ""),
