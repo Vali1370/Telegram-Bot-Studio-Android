@@ -72,6 +72,9 @@ private fun BotStudioApp() {
     var outgoingMessage by remember { mutableStateOf("") }
     var sendingMessage by remember { mutableStateOf(false) }
     var sendStatus by remember { mutableStateOf<String?>(null) }
+    var polling by remember { mutableStateOf(false) }
+    var pollStatus by remember { mutableStateOf<String?>(null) }
+    val pollRunning = remember { AtomicBoolean(false) }
     var botName by remember { mutableStateOf("") }
     var botUser by remember { mutableStateOf("") }
     var botToken by remember { mutableStateOf("") }
@@ -105,6 +108,7 @@ private fun BotStudioApp() {
                         chatId = ""
                         outgoingMessage = ""
                         sendStatus = null
+                        pollStatus = null
                         showSendMessage = true
                     }
                     2 -> FlowScreen(isEnglish)
