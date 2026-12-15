@@ -236,7 +236,7 @@ private fun BotStudioApp() {
                                 }
                             }
                         }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(if (activePollingBots.contains(selectedBot?.username?.removePrefix("@")?.lowercase())) Icons.Default.Stop else Icons.Default.PlayArrow, null)
+                            Icon(if (activePollingBots.contains(selectedBot?.username?.removePrefix("@")?.lowercase().orEmpty())) Icons.Default.Stop else Icons.Default.PlayArrow, null)
                             Spacer(Modifier.width(6.dp))
                             Text(if (activePollingBots.contains(selectedBot?.username?.removePrefix("@")?.lowercase())) (if (isEnglish) "Stop this bot" else "توقف همین ربات") else (if (isEnglish) "Start receiving" else "شروع دریافت"))
                         }
