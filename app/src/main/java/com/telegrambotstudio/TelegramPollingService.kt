@@ -26,54 +26,90 @@ class TelegramPollingService : Service() {
                 running.set(false)
                 worker?.interrupt()
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                stopSelf(startId)
                 return START_NOT_STICKY
             }
             ACTION_START -> {
-                val username = intent.getStringExtra(EXTRA_BOT_USERNAME)?.trim().orEmpty()
-                    .removePrefix("@")
+                val username = intent.getStringExtra(EXTRA_BOT_USERNAME)?.trim().orEmpty().removePrefix("@")
                 if (username.isBlank()) {
-                    stopSelf()
+                    stopSelf(startId)
                     return START_NOT_STICKY
                 }
                 if (running.get() && activeBot.equals(username, true)) return START_NOT_STICKY
+
                 running.set(false)
                 worker?.interrupt()
                 activeBot = username
                 startForeground(NOTIFICATION_ID, buildNotification(username))
                 running.set(true)
-                worker = Thread { poll(username) }.also { it.start() }
+                worker = Thread({ poll(username) }, "telegram-poll-$username").also { it.start() }
             }
         }
         return START_NOT_STICKY
     }
 
     private fun poll(username: String) {
+        val currentWorker = Thread.currentThread()
         try {
             val token = BotTokenVault.read(this, username)
                 ?: throw IllegalStateException("Stored token not found. Add this bot again.")
             val prefs = getSharedPreferences("telegram_poll_offsets", MODE_PRIVATE)
             var offset = prefs.getLong(username.lowercase(), 0L)
-            while (running.get() && !Thread.currentThread().isInterrupted) {
-                val updates = TelegramBotApi.getUpdates(token, offset, 10)
-                for (update in updates) {
-                    offset = maxOf(offset, update.updateId + 1L)
-                    prefs.edit().putLong(username.lowercase(), offset).apply()
-                    val flow = FlowEngine.execute(update.text, update.username, loadFlowBlocks())
-                    val reply = flow.reply
-                    if (!reply.isNullOrBlank()) TelegramBotApi.sendMessage(token, update.chatId, reply)
-                    saveConversation(username, update.chatId, update.username, update.text)
+            var retryDelayMs = 2_000L
+
+            while (running.get() && !currentWorker.isInterrupted) {
+                try {
+                    val updates = TelegramBotApi.getUpdates(token, offset, 10)
+                    retryDelayMs = 2_000L
+                    for (update in updates) {
+                        if (!running.get() || currentWorker.isInterrupted) break
+
+                        val flow = FlowEngine.execute(update.text, update.username, loadFlowBlocks())
+                        val reply = flow.reply
+                        if (!reply.isNullOrBlank()) {
+                            TelegramBotApi.sendMessage(token, update.chatId, reply)
+                        }
+                        saveConversation(username, update.chatId, update.username, update.text)
+
+                        // Acknowledge an update only after its workflow and reply processing finish.
+                        offset = maxOf(offset, update.updateId + 1L)
+                        prefs.edit().putLong(username.lowercase(), offset).apply()
+                    }
+                } catch (error: Exception) {
+                    if (!running.get() || currentWorker.isInterrupted) break
+                    val message = error.message ?: "Telegram polling failed"
+                    val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                    manager.notify(NOTIFICATION_ID, buildNotification(username, "Retrying: $message"))
+
+                    val normalized = message.lowercase()
+                    if (normalized.contains("unauthorized") ||
+                        normalized.contains("invalid token") ||
+                        normalized.contains("conflict with a webhook") ||
+                        normalized.contains("terminated by other getupdates")) {
+                        break
+                    }
+
+                    try {
+                        Thread.sleep(retryDelayMs)
+                    } catch (_: InterruptedException) {
+                        currentWorker.interrupt()
+                        break
+                    }
+                    retryDelayMs = (retryDelayMs * 2L).coerceAtMost(60_000L)
                 }
             }
         } catch (error: Exception) {
-            if (running.get()) {
+            if (running.get() && !currentWorker.isInterrupted) {
                 val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                manager.notify(NOTIFICATION_ID, buildNotification(username, error.message ?: "Telegram polling failed"))
+                manager.notify(NOTIFICATION_ID, buildNotification(username, error.message ?: "Could not start polling"))
             }
         } finally {
-            running.set(false)
-            stopForeground(STOP_FOREGROUND_DETACH)
-            stopSelf()
+            // An older worker must not stop a newer worker after switching bots.
+            if (worker === currentWorker) {
+                running.set(false)
+                stopForeground(STOP_FOREGROUND_DETACH)
+                stopSelf()
+            }
         }
     }
 
