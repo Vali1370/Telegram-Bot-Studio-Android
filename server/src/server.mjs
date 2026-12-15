@@ -1,7 +1,7 @@
 import http from "node:http";
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import pg from "pg";
-import { sha256, verifySecret, buildReplies, claimWebhookUpdate, releaseWebhookUpdate } from "./core.mjs";
+import { sha256, verifySecret, executeFlow, claimWebhookUpdate, releaseWebhookUpdate } from "./core.mjs";
 
 const { Pool } = pg;
 const PORT = Number(process.env.PORT || 8080);
@@ -63,6 +63,15 @@ async function initialize() {
     )
   `);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS bot_chat_state (
+      bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+      chat_id TEXT NOT NULL,
+      state JSONB NOT NULL DEFAULT '{}'::jsonb,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (bot_id, chat_id)
+    )
+  `);
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS telegram_updates (
       bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
       update_id BIGINT NOT NULL,
@@ -94,7 +103,7 @@ async function handle(req, res) {
     if (message?.chat?.id && typeof message.text === "string") {
       const from = message.from || {};
       const chat = message.chat || {};
-      const replies = buildReplies(message.text, bot.flow, {
+      const variables = {
         username: from.username || from.first_name || "",
         first_name: from.first_name || "",
         last_name: from.last_name || "",
@@ -103,19 +112,38 @@ async function handle(req, res) {
         chat_title: chat.title || "",
         language_code: from.language_code || "",
         bot_username: bot.username || ""
-      });
+      };
+      const client = await pool.connect();
       try {
-        for (const reply of replies) {
-          await telegram(decrypt(bot.token_cipher), "sendMessage", { chat_id: message.chat.id, text: reply });
+        await client.query("BEGIN");
+        // Serialize updates for this bot/chat so concurrent webhooks cannot overwrite state.
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))", [bot.id, String(chat.id)]);
+        const stored = await client.query("SELECT state FROM bot_chat_state WHERE bot_id=$1 AND chat_id=$2 FOR UPDATE",
+          [bot.id, String(chat.id)]);
+        const execution = executeFlow(message.text, bot.flow, variables, stored.rows[0]?.state || {});
+        for (const reply of execution.replies) {
+          await telegram(decrypt(bot.token_cipher), "sendMessage", { chat_id: chat.id, text: reply });
         }
+        await client.query(
+          `INSERT INTO bot_chat_state(bot_id, chat_id, state, updated_at)
+           VALUES($1,$2,$3::jsonb,NOW())
+           ON CONFLICT(bot_id, chat_id) DO UPDATE SET state=EXCLUDED.state, updated_at=NOW()`,
+          [bot.id, String(chat.id), JSON.stringify(execution.state)]
+        );
+        await client.query("UPDATE telegram_updates SET processed_at=NOW() WHERE bot_id=$1 AND update_id=$2",
+          [bot.id, update.update_id]);
+        await client.query("COMMIT");
       } catch (error) {
-        // Let Telegram retry transient send failures; release the claim first.
+        await client.query("ROLLBACK").catch(() => {});
         await releaseWebhookUpdate(pool, bot.id, update.update_id);
         throw error;
+      } finally {
+        client.release();
       }
+    } else {
+      await pool.query("UPDATE telegram_updates SET processed_at=NOW() WHERE bot_id=$1 AND update_id=$2",
+        [bot.id, update.update_id]);
     }
-    await pool.query("UPDATE telegram_updates SET processed_at=NOW() WHERE bot_id=$1 AND update_id=$2",
-      [bot.id, update.update_id]);
     await pool.query("UPDATE bots SET last_update_at=NOW() WHERE id=$1", [bot.id]);
     return json(res, 200, { ok: true });
   }
@@ -151,8 +179,15 @@ async function handle(req, res) {
   if (req.method === "PUT" && flowRoute) {
     const body = await readBody(req);
     if (!Array.isArray(body.flow) || body.flow.length > 200) return json(res, 400, { error: "flow must be an array with at most 200 steps" });
-    const safeFlow = body.flow.filter(step => step && step.type === "reply" && typeof step.text === "string" && step.text.length <= 4096)
+    const safeFlow = body.flow.filter(step =>
+      step && (
+        (step.type === "reply" && typeof step.text === "string" && step.text.length <= 4096) ||
+        (step.type === "set_variable" && typeof step.name === "string" &&
+          /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(step.name) &&
+          typeof step.value === "string" && step.value.length <= 1000)
+      ))
       .map(step => {
+        if (step.type === "set_variable") return { type: "set_variable", name: step.name, value: step.value };
         const conditions = Array.isArray(step.conditions)
           ? step.conditions.filter(condition => condition &&
               ["contains", "equals", "startsWith"].includes(condition.operator) &&
