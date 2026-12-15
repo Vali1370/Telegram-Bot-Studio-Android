@@ -122,6 +122,19 @@ test("Else If without a previous failed If branch is not selected", () => {
 });
 
 
+test("flow conditions can match Telegram metadata fields", () => {
+  const flow = [{
+    type: "reply",
+    conditions: [
+      { field: "chat_type", operator: "equals", value: "private" },
+      { field: "first_name", operator: "startsWith", value: "Sa" }
+    ],
+    text: "Welcome {first_name}"
+  }];
+  assert.deepEqual(buildReplies("hello", flow, { chat_type: "private", first_name: "Sara" }), ["Welcome Sara"]);
+  assert.deepEqual(buildReplies("hello", flow, { chat_type: "group", first_name: "Sara" }), []);
+});
+
 test("flow renders known dynamic Telegram placeholders and preserves unknown ones", () => {
   const flow = [{ type: "reply", text: "Hello {first_name} (@{username}), your message was: {message}. Chat {chat_id}; bot @{bot_username}; unknown {custom}." }];
   assert.deepEqual(buildReplies("Hi bot", flow, {
