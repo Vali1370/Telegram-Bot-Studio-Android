@@ -23,7 +23,7 @@ object FlowEngine {
         val operator = if (parts.size == 3) parts[1].trim().lowercase() else parts[0].trim().lowercase()
         val expected = parts.last().trim()
         require(field == "message" || field.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) { "Invalid condition field '$field'." }
-        require(operator in setOf("contains", "equals", "startswith")) {
+        require(operator in setOf("contains", "equals", "startswith", "gt", "gte", "lt", "lte")) {
             "Unknown condition '$operator'. Use contains:, equals: or startsWith:."
         }
         require(expected.isNotEmpty()) { "Condition value cannot be empty." }
@@ -36,6 +36,16 @@ object FlowEngine {
             "contains" -> actual.contains(rule.expected, ignoreCase = true)
             "equals" -> actual.trim().equals(rule.expected, ignoreCase = true)
             "startswith" -> actual.trim().startsWith(rule.expected, ignoreCase = true)
+            "gt", "gte", "lt", "lte" -> {
+                val left = actual.trim().toDoubleOrNull()
+                val right = rule.expected.trim().toDoubleOrNull()
+                if (left == null || right == null) false else when (rule.operator) {
+                    "gt" -> left > right
+                    "gte" -> left >= right
+                    "lt" -> left < right
+                    else -> left <= right
+                }
+            }
             else -> false
         }
     }
