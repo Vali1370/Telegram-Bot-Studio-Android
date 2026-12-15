@@ -18,7 +18,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.concurrent.atomic.AtomicBoolean
 
 private val Navy = Color(0xFF101827)
 private val Panel = Color(0xFF1B2738)
@@ -33,6 +32,13 @@ class MainActivity : ComponentActivity() {
 }
 private data class Bot(val name: String, val username: String)
 private data class ChatContact(val botUsername: String, val chatId: String, val username: String, val lastMessage: String)
+
+private fun loadActivePollingBots(context: android.content.Context): Set<String> = try {
+    val raw = context.getSharedPreferences(TelegramPollingService.PREFS_ACTIVE_BOTS, android.content.Context.MODE_PRIVATE)
+        .getString(TelegramPollingService.KEY_ACTIVE_BOTS, "[]") ?: "[]"
+    val array = org.json.JSONArray(raw)
+    (0 until array.length()).map { array.getString(it).lowercase() }.toSet()
+} catch (_: Exception) { emptySet() }
 
 private fun loadRecentChats(context: android.content.Context): List<ChatContact> = try {
     val raw = context.getSharedPreferences("bot_studio_chats", android.content.Context.MODE_PRIVATE)
@@ -93,9 +99,8 @@ private fun BotStudioApp() {
     var outgoingMessage by remember { mutableStateOf("") }
     var sendingMessage by remember { mutableStateOf(false) }
     var sendStatus by remember { mutableStateOf<String?>(null) }
-    var activePollingBots by remember { mutableStateOf(setOf<String>()) }
+    var activePollingBots by remember { mutableStateOf(loadActivePollingBots(context)) }
     var pollStatus by remember { mutableStateOf<String?>(null) }
-    val pollRunning = remember { AtomicBoolean(false) }
     var botName by remember { mutableStateOf("") }
     var botUser by remember { mutableStateOf("") }
     var botToken by remember { mutableStateOf("") }
@@ -127,6 +132,7 @@ private fun BotStudioApp() {
                     0 -> HomeScreen(isEnglish, bots.size, { showAdd = true }, { selectedTab = 2 })
                     1 -> BotsScreen(isEnglish, bots, { showAdd = true }) { bot ->
                         selectedBot = bot
+                        activePollingBots = loadActivePollingBots(context)
                         chatId = ""
                         outgoingMessage = ""
                         sendStatus = null
