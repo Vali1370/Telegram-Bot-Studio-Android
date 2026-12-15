@@ -140,7 +140,7 @@ private fun BotStudioApp() {
                         showSendMessage = true
                     }
                     2 -> FlowScreen(isEnglish)
-                    else -> SettingsScreen(isEnglish)
+                    else -> SettingsScreen(isEnglish, context)
                 }
             }
         }
@@ -450,10 +450,60 @@ private fun BotStudioApp() {
         )
     }
 }
-@Composable private fun SettingsScreen(en: Boolean) {
+@Composable private fun SettingsScreen(en: Boolean, context: android.content.Context) {
+    var baseUrl by remember { mutableStateOf(ServerConfigVault.baseUrl(context)) }
+    var apiKey by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var remoteCount by remember { mutableIntStateOf(-1) }
     Text(if (en) "Settings" else "تنظیمات", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     InfoCard(if (en) "Language" else "زبان", if (en) "Persian / English — use the switch in the top bar." else "فارسی / انگلیسی — از کلید تغییر زبان بالای صفحه استفاده کنید.")
-    InfoCard(if (en) "Security" else "امنیت", if (en) "Bot tokens are encrypted with Android Keystore. Bot names and usernames are stored locally." else "توکن ربات‌ها با Android Keystore رمزگذاری می‌شود؛ نام و شناسه ربات‌ها به‌صورت محلی ذخیره می‌شوند.")
+    Spacer(Modifier.height(8.dp))
+    Text(if (en) "Cloud server connection" else "اتصال به سرور ابری", color = Color.White, fontWeight = FontWeight.Bold)
+    OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it; status = null },
+        modifier = Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text(if (en) "Server URL (HTTPS)" else "آدرس سرور (HTTPS)") },
+        placeholder = { Text("https://your-domain.example") })
+    OutlinedTextField(value = apiKey, onValueChange = { apiKey = it; status = null },
+        modifier = Modifier.fillMaxWidth(), singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        label = { Text(if (en) "Admin API key" else "کلید مدیریتی API") })
+    Text(if (en) "The key is encrypted with Android Keystore and is never displayed again after saving." else "کلید با Android Keystore رمزگذاری می‌شود و پس از ذخیره دوباره نمایش داده نمی‌شود.",
+        color = Muted, fontSize = 11.sp)
+    Button(enabled = !busy && baseUrl.startsWith("https://") && apiKey.isNotBlank(),
+        onClick = {
+            busy = true; status = null; remoteCount = -1
+            try { ServerConfigVault.save(context, baseUrl, apiKey) }
+            catch (e: Exception) { busy = false; status = e.message ?: "Invalid configuration"; return@Button }
+            apiKey = ""
+            Thread {
+                try {
+                    val connected = ServerApiClient.health(ServerConfigVault.baseUrl(context))
+                    if (!connected) throw IllegalStateException("Server health check failed.")
+                    val count = ServerApiClient.listBots(context).size
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        remoteCount = count; status = if (en) "Connected. Remote bots: $count" else "اتصال برقرار شد؛ تعداد ربات‌های سرور: $count"
+                        busy = false
+                    }
+                } catch (e: Exception) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        status = e.message ?: (if (en) "Connection failed." else "اتصال ناموفق بود.")
+                        busy = false
+                    }
+                }
+            }.start()
+        }, modifier = Modifier.fillMaxWidth()) {
+        if (busy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+        else Text(if (en) "Save securely & connect" else "ذخیره امن و اتصال")
+    }
+    if (ServerConfigVault.baseUrl(context).isNotBlank()) {
+        OutlinedButton(onClick = {
+            ServerConfigVault.clear(context); baseUrl = ""; apiKey = ""; status = if (en) "Server credentials cleared." else "اطلاعات اتصال پاک شد."; remoteCount = -1
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (en) "Forget server credentials" else "پاک‌کردن اطلاعات سرور") }
+    }
+    status?.let { Text(it, color = if (remoteCount >= 0) Color(0xFF81C784) else Color(0xFFFF8A80), fontSize = 12.sp) }
+    InfoCard(if (en) "Security" else "امنیت", if (en) "Bot tokens are encrypted with Android Keystore. Server admin key is also encrypted locally." else "توکن ربات‌ها و کلید مدیریتی سرور با Android Keystore رمزگذاری می‌شوند.")
+    InfoCard(if (en) "Server mode limitation" else "محدودیت نسخه سرور", if (en) "The current server uses one shared administrator key. Do not expose it to untrusted users; production needs per-user authentication." else "نسخه فعلی سرور از یک کلید مدیریتی مشترک استفاده می‌کند؛ آن را در اختیار کاربران غیرقابل‌اعتماد قرار ندهید. نسخه نهایی به احراز هویت جداگانه هر کاربر نیاز دارد.")
     InfoCard(if (en) "About" else "درباره برنامه", "Telegram Bot Studio · 0.1.0")
 }
 @Composable private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
