@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -474,6 +475,7 @@ private fun BotStudioApp() {
     } catch (_: Exception) { defaults }
     var selectedBotUsername by remember { mutableStateOf(bots.firstOrNull()?.username.orEmpty()) }
     var showBotPicker by remember { mutableStateOf(false) }
+    var showTemplates by remember { mutableStateOf(false) }
     var blocks by remember { mutableStateOf(decode(loadFlowBlocks(context, bots.firstOrNull()?.username.orEmpty()).let { encode(it) })) }
     LaunchedEffect(selectedBotUsername) {
         blocks = decode(prefs.getString(flowPreferenceKey(selectedBotUsername), null)
@@ -527,7 +529,15 @@ private fun BotStudioApp() {
                 if (en) "Add a bot to create a dedicated workflow for it." else "برای ساخت گردش‌کار اختصاصی، ابتدا یک ربات اضافه کنید.")
         }
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(if (en) "Add a block" else "افزودن بلوک", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { showTemplates = true }) {
+                Icon(Icons.Default.AutoAwesome, null, tint = Accent)
+                Spacer(Modifier.width(4.dp))
+                Text(if (en) "Templates" else "قالب‌های آماده")
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             listOf(
                 Triple("trigger", if (en) "+ Trigger" else "+ شروع", Accent),
                 Triple("condition", if (en) "+ Condition" else "+ شرط", Color(0xFF13A88A)),
@@ -561,7 +571,7 @@ private fun BotStudioApp() {
                         else -> if (en) "Send a text response to the user" else "یک پاسخ متنی برای کاربر می‌فرستد"
                     }
                     save(blocks + FlowBlock(nextId++, kind, title, detail))
-                }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) {
+                }, modifier = Modifier.width(122.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 9.dp)) {
                     Text(label, fontSize = 11.sp, maxLines = 1)
                 }
             }
@@ -647,6 +657,44 @@ private fun BotStudioApp() {
         }
         InfoCard(if (en) "Saved on this device" else "ذخیره‌شده روی دستگاه", if (en) "Workflow edits are saved locally. This preview runs the flow engine on-device; it does not yet connect to Telegram or send real messages." else "ویرایش‌ها محلی ذخیره می‌شوند. این پیش‌نمایش موتور گردش کار را روی گوشی اجرا می‌کند؛ هنوز به تلگرام وصل نمی‌شود و پیام واقعی نمی‌فرستد.")
     }
+    if (showTemplates) AlertDialog(
+        onDismissRequest = { showTemplates = false },
+        title = { Text(if (en) "Starter templates" else "قالب‌های آماده") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (en) "Insert a ready-to-edit conversation pattern into this bot's workflow." else "یک الگوی مکالمه آماده و قابل ویرایش به گردش‌کار این ربات اضافه کنید.", color = Muted, fontSize = 12.sp)
+                OutlinedButton(onClick = {
+                    save(blocks + listOf(
+                        FlowBlock(nextId++, "condition", if (en) "Greeting condition" else "شرط خوشامدگویی", "contains:سلام"),
+                        FlowBlock(nextId++, "reply", if (en) "Welcome reply" else "پاسخ خوشامدگویی", if (en) "Hello {first_name}! Welcome. How can I help you?" else "سلام {first_name}! خوش آمدی. چطور می‌توانم کمکت کنم؟")
+                    ))
+                    showTemplates = false
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.WavingHand, null); Spacer(Modifier.width(8.dp)); Text(if (en) "Welcome message" else "پیام خوشامدگویی")
+                }
+                OutlinedButton(onClick = {
+                    save(blocks + listOf(
+                        FlowBlock(nextId++, "condition", if (en) "Help condition" else "شرط درخواست راهنما", "contains:کمک"),
+                        FlowBlock(nextId++, "reply", if (en) "Help response" else "پاسخ راهنما", if (en) "I can help you. Send your question and our team will get back to you." else "من آماده راهنمایی شما هستم. پرسش خود را ارسال کنید تا راهنمایی‌تان کنم.")
+                    ))
+                    showTemplates = false
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.HelpOutline, null); Spacer(Modifier.width(8.dp)); Text(if (en) "Help response" else "پاسخ درخواست کمک")
+                }
+                OutlinedButton(onClick = {
+                    save(blocks + listOf(
+                        FlowBlock(nextId++, "else", if (en) "Fallback branch" else "شاخه پاسخ پیش‌فرض", if (en) "Runs when previous conditions do not match" else "وقتی شرط‌های قبلی برقرار نباشند اجرا می‌شود"),
+                        FlowBlock(nextId++, "reply", if (en) "Fallback reply" else "پاسخ پیش‌فرض", if (en) "I did not understand that. Please try another message." else "متوجه پیام شما نشدم. لطفاً پیام دیگری بفرستید.")
+                    ))
+                    showTemplates = false
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Forum, null); Spacer(Modifier.width(8.dp)); Text(if (en) "Default fallback" else "پاسخ پیش‌فرض")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showTemplates = false }) { Text(if (en) "Close" else "بستن") } },
+        containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White
+    )
     if (showBotPicker) AlertDialog(
         onDismissRequest = { showBotPicker = false },
         title = { Text(if (en) "Choose a bot" else "انتخاب ربات") },
