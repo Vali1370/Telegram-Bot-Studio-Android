@@ -11,7 +11,7 @@ class TelegramDnsPolicyTest {
         listOf(
             "10.10.34.35", "192.168.1.1", "172.20.0.1", "127.0.0.1",
             "169.254.1.2", "100.64.0.1", "100.127.255.254", "0.1.2.3",
-            "198.18.0.1", "203.0.113.8", "224.0.0.1"
+            "198.18.0.1", "203.0.113.8", "192.88.99.1", "224.0.0.1"
         ).forEach { ip ->
             assertFalse("$ip must not be used as a public Telegram endpoint",
                 TelegramDnsPolicy.isPublicInternetAddress(InetAddress.getByName(ip)))
@@ -28,7 +28,7 @@ class TelegramDnsPolicyTest {
 
     @Test
     fun rejectsIpv6UniqueLocalAndLoopback() {
-        listOf("fc00::1", "fd12:3456::1", "::1", "fe80::1").forEach { ip ->
+        listOf("fc00::1", "fd12:3456::1", "::1", "fe80::1", "2001:db8::1", "2001:2::1").forEach { ip ->
             assertFalse("$ip must not be used as a public Telegram endpoint",
                 TelegramDnsPolicy.isPublicInternetAddress(InetAddress.getByName(ip)))
         }
