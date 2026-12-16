@@ -6,7 +6,11 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
+import java.net.UnknownHostException
+import java.net.SocketTimeoutException
+import java.net.ConnectException
 import java.security.KeyStore
 import java.security.MessageDigest
 import javax.crypto.Cipher
@@ -134,7 +138,29 @@ object TelegramBotApi {
 
     private fun request(token: String, method: String, body: JSONObject): JSONObject {
         require(token.isNotBlank()) { "Bot token is empty." }
-        val connection = (URL("https://api.telegram.org/bot$token/$method").openConnection() as HttpURLConnection)
+        val host = "api.telegram.org"
+        val resolved = try {
+            InetAddress.getAllByName(host)
+        } catch (error: UnknownHostException) {
+            throw IllegalStateException(
+                "DNS could not resolve api.telegram.org. Check your internet, Private DNS, VPN or proxy settings. / " +
+                    "نام دامنه تلگرام در DNS پیدا نشد؛ اینترنت، DNS خصوصی، VPN یا پراکسی را بررسی کنید.",
+                error
+            )
+        }
+        val privateAddress = resolved.firstOrNull {
+            it.isAnyLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress || it.isSiteLocalAddress
+        }
+        if (privateAddress != null) {
+            val address = privateAddress.hostAddress ?: "unknown"
+            throw IllegalStateException(
+                "Unsafe DNS result: api.telegram.org resolved to private/local IP $address, not a public Telegram server. " +
+                    "Disable custom/Private DNS, ad-blocking DNS, VPN or proxy, then try another network (for example mobile data). " +
+                    "/ پاسخ DNS برای api.telegram.org یک IP خصوصی ($address) است، نه سرور عمومی تلگرام. " +
+                    "DNS خصوصی/سفارشی، مسدودکننده تبلیغات، VPN یا پراکسی را موقتاً غیرفعال کنید یا با اینترنت دیگری (مثلاً دیتای موبایل) امتحان کنید."
+            )
+        }
+        val connection = (URL("https://$host/bot$token/$method").openConnection() as HttpURLConnection)
         try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 15000
@@ -153,6 +179,18 @@ object TelegramBotApi {
                 throw IllegalStateException(description)
             }
             return json
+        } catch (error: SocketTimeoutException) {
+            throw IllegalStateException(
+                "Connection to Telegram timed out. Check your network or VPN/proxy route. / " +
+                    "اتصال به تلگرام بیش از حد طول کشید؛ شبکه یا مسیر VPN/پراکسی را بررسی کنید.",
+                error
+            )
+        } catch (error: ConnectException) {
+            throw IllegalStateException(
+                "Could not reach Telegram at the resolved server address. Check DNS, VPN/proxy and network access. / " +
+                    "اتصال به سرور تلگرام برقرار نشد؛ DNS، VPN/پراکسی و دسترسی شبکه را بررسی کنید.",
+                error
+            )
         } finally {
             connection.disconnect()
         }
