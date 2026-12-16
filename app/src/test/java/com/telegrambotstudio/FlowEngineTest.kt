@@ -253,4 +253,35 @@ class FlowEngineTest {
         assertTrue(invalidNumber.replies.isEmpty())
     }
 
+
+    @Test
+    fun replyKeyboardIsAttachedToTheNextMatchingReply() {
+        val markup = """{"keyboard":[[{"text":"Yes"},{"text":"No"}]],"resize_keyboard":true}"""
+        val result = FlowEngine.execute("hello", "alex", listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "keyboard", "Choices", markup),
+            FlowBlock(3, "reply", "Ask", "Choose an option")
+        ))
+        assertTrue(result.success)
+        assertEquals(listOf("Choose an option"), result.replies)
+        assertEquals(listOf(markup), result.replyMarkups)
+    }
+
+    @Test
+    fun inlineKeyboardMarkupIsValidatedAndAttached() {
+        val markup = """{"inline_keyboard":[[{"text":"Buy","callback_data":"buy"},{"text":"Help","callback_data":"help"}]]}"""
+        val result = FlowEngine.execute("hello", "alex", listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "keyboard", "Inline choices", markup),
+            FlowBlock(3, "reply", "Menu", "Select")
+        ))
+        assertTrue(result.success)
+        assertEquals(listOf(markup), result.replyMarkups)
+        val invalid = FlowEngine.validate(listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "keyboard", "Bad keyboard", """{"inline_keyboard":[[{"text":"Missing action"}]]}"""),
+            FlowBlock(3, "reply", "Menu", "Select")
+        ))
+        assertTrue(invalid.any { it.contains("Inline buttons need text") })
+    }
 }
