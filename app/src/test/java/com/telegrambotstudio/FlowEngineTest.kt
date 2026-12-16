@@ -268,6 +268,21 @@ class FlowEngineTest {
     }
 
     @Test
+    fun keyboardSurvivesSkippedReplyAndAttachesToNextMatchingReply() {
+        val markup = """{"inline_keyboard":[[{"text":"Help","callback_data":"help"}]]}"""
+        val result = FlowEngine.execute("help", "alex", listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "keyboard", "Help menu", markup),
+            FlowBlock(3, "condition", "Only on buy", "equals:buy"),
+            FlowBlock(4, "reply", "Buy response", "Purchase"),
+            FlowBlock(5, "else", "Fallback branch", ""),
+            FlowBlock(6, "reply", "Help response", "Help menu")
+        ))
+        assertEquals(listOf("Help menu"), result.replies)
+        assertEquals(listOf(markup), result.replyMarkups)
+    }
+
+    @Test
     fun inlineKeyboardMarkupIsValidatedAndAttached() {
         val markup = """{"inline_keyboard":[[{"text":"Buy","callback_data":"buy"},{"text":"Help","callback_data":"help"}]]}"""
         val result = FlowEngine.execute("hello", "alex", listOf(
