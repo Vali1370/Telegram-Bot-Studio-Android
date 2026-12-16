@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -127,7 +128,7 @@ private fun BotStudioApp() {
                 }
             }
         }) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
+            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp).verticalScroll(rememberScrollState())) {
                 Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("TELEGRAM", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
@@ -140,7 +141,7 @@ private fun BotStudioApp() {
                         isEnglish, bots.size, activePollingBots.size, recentChats.size,
                         { showAdd = true }, { selectedTab = 2 }, { selectedTab = 3 }
                     )
-                    1 -> BotsScreen(isEnglish, bots, { showAdd = true }, { botPendingDeletion = it }) { bot ->
+                    1 -> BotsScreen(isEnglish, bots, activePollingBots, { showAdd = true }, { botPendingDeletion = it }) { bot ->
                         selectedBot = bot
                         activePollingBots = loadActivePollingBots(context)
                         chatId = ""
@@ -362,18 +363,52 @@ private fun BotStudioApp() {
         InfoCard(if (en) "On-device mode" else "اجرای روی گوشی", if (en) "Bots can receive updates while Android allows the foreground service to run. Check battery optimization and notification permission if background work stops." else "ربات‌ها تا زمانی که اندروید اجازه اجرای سرویس پیش‌زمینه را بدهد پیام دریافت می‌کنند. اگر اجرای پس‌زمینه متوقف شد، مجوز اعلان و محدودیت باتری را بررسی کنید.")
     }
 }
-@Composable private fun BotsScreen(en: Boolean, bots: List<Bot>, add: () -> Unit, deleteBot: (Bot) -> Unit, openBot: (Bot) -> Unit) {
+@Composable private fun BotsScreen(
+    en: Boolean,
+    bots: List<Bot>,
+    activeBots: Set<String>,
+    add: () -> Unit,
+    deleteBot: (Bot) -> Unit,
+    openBot: (Bot) -> Unit
+) {
+    var search by remember { mutableStateOf("") }
+    val filtered = bots.filter { it.name.contains(search, true) || it.username.contains(search, true) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(if (en) "Manage bots" else "مدیریت ربات‌ها", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(if (en) "Your bots" else "ربات‌های شما", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Text(if (en) "${bots.size} configured bot(s)" else "${bots.size} ربات پیکربندی‌شده", color = Muted, fontSize = 11.sp)
+        }
         Button(onClick = add) { Icon(Icons.Default.Add, null); Text(if (en) "Add" else "افزودن") }
     }
     Spacer(Modifier.height(12.dp))
-    if (bots.isEmpty()) InfoCard(if (en) "No bots yet" else "هنوز رباتی اضافه نشده", if (en) "Create your first bot." else "اولین ربات خود را بسازید.")
-    bots.forEach { bot ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).background(Panel, RoundedCornerShape(16.dp)).clickable { openBot(bot) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.SmartToy, null, tint = Accent, modifier = Modifier.size(28.dp)); Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) { Text(bot.name, color = Color.White, fontWeight = FontWeight.Bold); Text(bot.username, color = Muted, fontSize = 12.sp) }
-            Icon(Icons.Default.Send, contentDescription = if (en) "Send message" else "ارسال پیام", tint = Accent, modifier = Modifier.size(18.dp))
+    OutlinedTextField(
+        value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+        leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
+        label = { Text(if (en) "Search bots" else "جستجوی ربات‌ها") }
+    )
+    Spacer(Modifier.height(8.dp))
+    if (filtered.isEmpty()) {
+        InfoCard(if (en) "No bots found" else "رباتی پیدا نشد", if (bots.isEmpty()) {
+            if (en) "Create your first bot to get started." else "برای شروع، اولین ربات خود را اضافه کنید."
+        } else if (en) "Try another search." else "عبارت دیگری را جستجو کنید.")
+    }
+    filtered.forEach { bot ->
+        val running = activeBots.contains(bot.username.removePrefix("@").lowercase())
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).background(Panel, RoundedCornerShape(18.dp)).clickable { openBot(bot) }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).background(Color(0xFF303D69), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.SmartToy, null, tint = Color(0xFFB9B3FF), modifier = Modifier.size(25.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(bot.name, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(bot.username, color = Muted, fontSize = 11.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(7.dp).background(if (running) Color(0xFF66BB6A) else Muted, RoundedCornerShape(50)))
+                    Spacer(Modifier.width(5.dp))
+                    Text(if (running) (if (en) "Receiving updates" else "دریافت پیام فعال") else (if (en) "Stopped" else "متوقف"), color = if (running) Color(0xFF81C784) else Muted, fontSize = 10.sp)
+                }
+            }
+            Icon(Icons.Default.Send, contentDescription = if (en) "Open bot" else "مدیریت ربات", tint = Accent, modifier = Modifier.size(18.dp))
             IconButton(onClick = { deleteBot(bot) }) {
                 Icon(Icons.Default.Delete, contentDescription = if (en) "Delete bot" else "حذف ربات", tint = Color(0xFFE57373))
             }
