@@ -32,7 +32,8 @@ data class TelegramIncomingMessage(
     val languageCode: String = "",
     val chatType: String = "",
     val chatTitle: String = "",
-    val userId: String = ""
+    val userId: String = "",
+    val callbackQueryId: String = ""
 )
 
 object BotTokenVault {
@@ -120,27 +121,37 @@ object TelegramBotApi {
         return TelegramBotIdentity(user.optString("first_name", "Telegram Bot"), username)
     }
 
-    fun sendMessage(token: String, chatId: String, text: String): String {
+    fun sendMessage(token: String, chatId: String, text: String, replyMarkupJson: String? = null): String {
         require(chatId.isNotBlank()) { "Chat ID is required." }
         require(text.isNotBlank()) { "Message text is empty." }
         val body = JSONObject().put("chat_id", chatId).put("text", text)
+        if (!replyMarkupJson.isNullOrBlank()) body.put("reply_markup", JSONObject(replyMarkupJson))
         val result = request(token, "sendMessage", body)
         return result.getJSONObject("result").optString("message_id")
+    }
+
+    fun answerCallbackQuery(token: String, callbackQueryId: String, text: String = "") {
+        if (callbackQueryId.isBlank()) return
+        val body = JSONObject().put("callback_query_id", callbackQueryId)
+        if (text.isNotBlank()) body.put("text", text.take(180))
+        request(token, "answerCallbackQuery", body)
     }
 
     fun getUpdates(token: String, offset: Long, timeoutSeconds: Int = 10): List<TelegramIncomingMessage> {
         val body = JSONObject().put("offset", offset)
             .put("timeout", timeoutSeconds.coerceIn(0, 20))
-            .put("allowed_updates", org.json.JSONArray().put("message"))
+            .put("allowed_updates", org.json.JSONArray().put("message").put("callback_query"))
         val result = request(token, "getUpdates", body)
         val updates = result.getJSONArray("result")
         return (0 until updates.length()).mapNotNull { index ->
             val update = updates.getJSONObject(index)
-            val message = update.optJSONObject("message") ?: return@mapNotNull null
-            val text = message.optString("text")
+            val callback = update.optJSONObject("callback_query")
+            val message = callback?.optJSONObject("message") ?: update.optJSONObject("message")
+                ?: return@mapNotNull null
             val chat = message.optJSONObject("chat") ?: return@mapNotNull null
+            val from = callback?.optJSONObject("from") ?: message.optJSONObject("from")
+            val text = callback?.optString("data").orEmpty().ifBlank { message.optString("text") }
             if (text.isBlank()) return@mapNotNull null
-            val from = message.optJSONObject("from")
             TelegramIncomingMessage(
                 update.optLong("update_id", 0L), chat.optLong("id").toString(), text,
                 from?.optString("username").orEmpty(),
@@ -149,7 +160,8 @@ object TelegramBotApi {
                 from?.optString("language_code").orEmpty(),
                 chat.optString("type"),
                 chat.optString("title"),
-                from?.optLong("id", 0L)?.takeIf { it > 0L }?.toString().orEmpty()
+                from?.optLong("id", 0L)?.takeIf { it > 0L }?.toString().orEmpty(),
+                callback?.optString("id").orEmpty()
             )
         }
     }
