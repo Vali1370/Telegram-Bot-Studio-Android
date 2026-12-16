@@ -102,6 +102,9 @@ object ServerApiClient {
         var elseIfNextReply = false
         blocks.forEach { block ->
             when (block.kind) {
+                "keyboard" -> throw IllegalArgumentException(
+                    "Telegram keyboard blocks currently run in on-device mode only. Server keyboard delivery is not implemented yet."
+                )
                 "set_variable" -> {
                     val split = block.detail.indexOf('=')
                     require(split > 0) { "Use variable syntax name=value." }
