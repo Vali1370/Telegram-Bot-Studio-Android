@@ -8,6 +8,53 @@ import org.junit.Test
 
 class FlowEngineTest {
     @Test
+    fun validationRejectsUnknownBlocksDuplicateIdsAndMissingTrigger() {
+        val errors = FlowEngine.validate(listOf(
+            FlowBlock(1, "reply", "First", "Hello"),
+            FlowBlock(1, "mystery_action", "Unknown", "")
+        ))
+        assertTrue(errors.any { it.contains("first block") })
+        assertTrue(errors.any { it.contains("exactly one trigger") })
+        assertTrue(errors.any { it.contains("duplicate ID") })
+        assertTrue(errors.any { it.contains("unsupported type") })
+    }
+
+    @Test
+    fun validationRejectsMalformedConditionsAndEmptyReplies() {
+        val errors = FlowEngine.validate(listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "condition", "Bad condition", "gte:not-a-number"),
+            FlowBlock(3, "reply", "Empty reply", "  ")
+        ))
+        assertTrue(errors.any { it.contains("Numeric condition") })
+        assertTrue(errors.any { it.contains("cannot be empty") })
+    }
+
+    @Test
+    fun validationRejectsInvalidVariableAndCounterConfiguration() {
+        val errors = FlowEngine.validate(listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "set_variable", "Bad variable", "1bad=value"),
+            FlowBlock(3, "increment_variable", "Bad counter", "visits=1.5"),
+            FlowBlock(4, "reply", "Reply", "Done")
+        ))
+        assertTrue(errors.any { it.contains("name=value") })
+        assertTrue(errors.any { it.contains("whole number") })
+    }
+
+    @Test
+    fun executeFailsClosedWhenWorkflowContainsUnknownBlock() {
+        val result = FlowEngine.execute("hello", "alex", listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "untrusted", "Unknown", ""),
+            FlowBlock(3, "reply", "Reply", "Hello")
+        ))
+        assertFalse(result.success)
+        assertTrue(result.replies.isEmpty())
+        assertTrue(result.error?.contains("unsupported type") == true)
+    }
+
+    @Test
     fun matchingContainsConditionProducesTemplatedReply() {
         val blocks = listOf(
             FlowBlock(1, "trigger", "Incoming message", ""),
