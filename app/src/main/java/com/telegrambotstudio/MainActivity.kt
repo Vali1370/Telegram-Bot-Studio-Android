@@ -639,6 +639,7 @@ private fun BotStudioApp() {
         val choices = listOf(
             Triple("trigger", if (en) "Incoming message" else "شروع با پیام دریافتی", if (en) "Starts the workflow when a Telegram message arrives" else "با دریافت پیام جدید، گردش‌کار را آغاز می‌کند"),
             Triple("reply", if (en) "Send a reply" else "ارسال پاسخ", if (en) "Send text; supports {first_name}, {message} and variables" else "ارسال متن؛ پشتیبانی از {first_name}، {message} و متغیرها"),
+            Triple("keyboard", if (en) "Add Telegram buttons" else "افزودن دکمه‌های تلگرام", if (en) "Attach a reply keyboard; edit JSON for inline buttons and callback_data" else "افزودن صفحه‌کلید؛ برای دکمه شیشه‌ای JSON و callback_data را ویرایش کنید"),
             Triple("condition", if (en) "If condition" else "اگر شرط برقرار بود", if (en) "Check text, Telegram fields or saved values" else "متن پیام، اطلاعات تلگرام یا مقدارهای ذخیره‌شده را بررسی می‌کند"),
             Triple("else_if", if (en) "Else if" else "وگرنه اگر", if (en) "Try another condition if the previous branch did not match" else "اگر شاخه قبلی برقرار نبود، شرط دیگری را بررسی می‌کند"),
             Triple("else", if (en) "Else / fallback" else "در غیر این صورت", if (en) "Fallback branch when earlier conditions do not match" else "وقتی شرط‌های قبلی برقرار نباشند اجرا می‌شود"),
@@ -650,7 +651,7 @@ private fun BotStudioApp() {
         val visibleChoices = choices.filter { (kind, title, detail) ->
             val triggerAllowed = kind != "trigger" || blocks.none { it.kind == "trigger" }
             val categoryMatch = triggerAllowed && when (blockCategory) {
-                "flow" -> kind == "trigger" || kind == "reply"
+                "flow" -> kind == "trigger" || kind == "reply" || kind == "keyboard"
                 "logic" -> kind == "condition" || kind == "else_if" || kind == "else"
                 "data" -> kind.endsWith("variable")
                 else -> true
@@ -682,7 +683,10 @@ private fun BotStudioApp() {
                     visibleChoices.forEach { (kind, title, detail) ->
                         OutlinedButton(onClick = {
                             val colorTitle = title
-                            save(blocks + FlowBlock(nextId++, kind, colorTitle, detail))
+                            val initialDetail = if (kind == "keyboard") {
+                                """{"keyboard":[[{"text":"بله"},{"text":"خیر"}]],"resize_keyboard":true,"one_time_keyboard":false}"""
+                            } else detail
+                            save(blocks + FlowBlock(nextId++, kind, colorTitle, initialDetail))
                             showBlockPicker = false
                         }, modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
