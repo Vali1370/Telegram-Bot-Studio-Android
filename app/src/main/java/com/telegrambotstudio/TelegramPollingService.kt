@@ -108,13 +108,14 @@ class TelegramPollingService : Service() {
                             ),
                             UserStateStore.load(this, username, stateScope)
                         )
-                        flow.replies.forEachIndexed { index, reply ->
-                            if (reply.isNotBlank() && !botWorker.stopped) {
-                                val markup = flow.replyMarkups.getOrNull(index)
-                                TelegramBotApi.sendMessage(token, update.chatId, reply, markup)
+                        if (flow.success) {
+                            flow.replies.forEachIndexed { index, reply ->
+                                if (reply.isNotBlank() && !botWorker.stopped) {
+                                    val markup = flow.replyMarkups.getOrNull(index)
+                                    TelegramBotApi.sendMessage(token, update.chatId, reply, markup)
+                                }
                             }
-                        }
-                        if (!flow.success && !botWorker.stopped) {
+                        } else if (!botWorker.stopped) {
                             val reason = flow.error?.replace("\\n", " ")?.take(240) ?: "Unknown workflow error"
                             updateNotification(" @$username workflow error: $reason")
                             TelegramBotApi.sendMessage(
