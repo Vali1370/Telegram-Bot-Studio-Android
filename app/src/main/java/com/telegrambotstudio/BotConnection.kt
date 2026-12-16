@@ -96,6 +96,21 @@ object BotTokenVault {
 }
 
 object TelegramBotApi {
+    private val httpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        okhttp3.OkHttpClient.Builder()
+            .dns { hostname ->
+                if (hostname.equals("api.telegram.org", ignoreCase = true)) {
+                    TelegramDnsResolver.resolve()
+                } else {
+                    okhttp3.Dns.SYSTEM.lookup(hostname)
+                }
+            }
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
     fun getMe(token: String): TelegramBotIdentity {
         val result = request(token, "getMe", JSONObject())
         val user = result.getJSONObject("result")
@@ -140,25 +155,13 @@ object TelegramBotApi {
 
     private fun request(token: String, method: String, body: JSONObject): JSONObject {
         require(token.isNotBlank()) { "Bot token is empty." }
-        val client = okhttp3.OkHttpClient.Builder()
-            .dns { hostname ->
-                if (hostname.equals("api.telegram.org", ignoreCase = true)) {
-                    TelegramDnsResolver.resolve()
-                } else {
-                    okhttp3.Dns.SYSTEM.lookup(hostname)
-                }
-            }
-            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
-            .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-            .build()
         val mediaType = "application/json; charset=utf-8".toMediaType()
         val request = okhttp3.Request.Builder()
             .url("https://api.telegram.org/bot$token/$method")
             .post(body.toString().toRequestBody(mediaType))
             .build()
         try {
-            client.newCall(request).execute().use { response ->
+            httpClient.newCall(request).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 val json = try { JSONObject(raw) } catch (_: Exception) {
                     throw IllegalStateException("Telegram returned an unreadable response (HTTP ${response.code}).")
@@ -222,9 +225,15 @@ internal object TelegramDnsResolver {
                 connection.setRequestProperty("Accept", "application/dns-json")
                 try {
                     val raw = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                    val answers = JSONObject(raw).optJSONArray("Answer") ?: return@forEach
+                    val dnsResponse = JSONObject(raw)
+                    if (dnsResponse.optInt("Status", -1) != 0) return@forEach
+                    val answers = dnsResponse.optJSONArray("Answer") ?: return@forEach
                     for (index in 0 until answers.length()) {
-                        val value = answers.optJSONObject(index)?.optString("data").orEmpty().trim()
+                        val answer = answers.optJSONObject(index) ?: continue
+                        val answerName = answer.optString("name").trimEnd('.').lowercase()
+                        val answerType = answer.optInt("type", -1)
+                        if (answerName != HOST || (answerType != 1 && answerType != 28)) continue
+                        val value = answer.optString("data").trim()
                         val isIpLiteral = value.matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) || value.contains(":")
                         if (!isIpLiteral) continue
                         val address = try { InetAddress.getByName(value) } catch (_: Exception) { null }
