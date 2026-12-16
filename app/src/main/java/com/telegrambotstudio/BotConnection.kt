@@ -98,13 +98,14 @@ object BotTokenVault {
 object TelegramBotApi {
     private val httpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         okhttp3.OkHttpClient.Builder()
-            .dns { hostname ->
-                if (hostname.equals("api.telegram.org", ignoreCase = true)) {
-                    TelegramDnsResolver.resolve()
-                } else {
-                    okhttp3.Dns.SYSTEM.lookup(hostname)
-                }
-            }
+            .dns(object : okhttp3.Dns {
+                override fun lookup(hostname: String): List<InetAddress> =
+                    if (hostname.equals("api.telegram.org", ignoreCase = true)) {
+                        TelegramDnsResolver.resolve()
+                    } else {
+                        okhttp3.Dns.SYSTEM.lookup(hostname)
+                    }
+            })
             .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
             .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
