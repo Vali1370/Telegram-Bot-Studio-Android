@@ -114,6 +114,15 @@ class TelegramPollingService : Service() {
                                 TelegramBotApi.sendMessage(token, update.chatId, reply, markup)
                             }
                         }
+                        if (!flow.success && !botWorker.stopped) {
+                            val reason = flow.error?.replace("\\n", " ")?.take(240) ?: "Unknown workflow error"
+                            updateNotification(" @$username workflow error: $reason")
+                            TelegramBotApi.sendMessage(
+                                token,
+                                update.chatId,
+                                "This bot is temporarily unable to process the request. Please contact its owner."
+                            )
+                        }
                         if (flow.success) UserStateStore.save(this, username, stateScope, flow.userState)
                         saveConversation(username, update.chatId, update.username, update.text)
                         offset = maxOf(offset, update.updateId + 1L)
