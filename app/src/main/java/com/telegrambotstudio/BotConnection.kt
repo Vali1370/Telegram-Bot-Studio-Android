@@ -229,14 +229,28 @@ internal object TelegramDnsResolver {
                     val dnsResponse = JSONObject(raw)
                     if (dnsResponse.optInt("Status", -1) != 0) return@forEach
                     val answers = dnsResponse.optJSONArray("Answer") ?: return@forEach
-                    for (index in 0 until answers.length()) {
-                        val answer = answers.optJSONObject(index) ?: continue
+                    val records = (0 until answers.length()).mapNotNull { answers.optJSONObject(it) }
+                    // DNS providers may return a CNAME chain before the final A/AAAA record.
+                    // Follow only names linked from api.telegram.org, with a strict hop limit.
+                    val trustedNames = linkedSetOf(HOST)
+                    repeat(8) {
+                        var changed = false
+                        records.forEach { answer ->
+                            val owner = answer.optString("name").trimEnd('.').lowercase()
+                            if (answer.optInt("type", -1) == 5 && owner in trustedNames) {
+                                val target = answer.optString("data").trim().trimEnd('.').lowercase()
+                                if (target.isNotBlank() && trustedNames.add(target)) changed = true
+                            }
+                        }
+                        if (!changed) return@repeat
+                    }
+                    records.forEach { answer ->
                         val answerName = answer.optString("name").trimEnd('.').lowercase()
                         val answerType = answer.optInt("type", -1)
-                        if (answerName != HOST || (answerType != 1 && answerType != 28)) continue
+                        if (answerName !in trustedNames || (answerType != 1 && answerType != 28)) return@forEach
                         val value = answer.optString("data").trim()
                         val isIpLiteral = value.matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) || value.contains(":")
-                        if (!isIpLiteral) continue
+                        if (!isIpLiteral) return@forEach
                         val address = try { InetAddress.getByName(value) } catch (_: Exception) { null }
                         if (address != null && TelegramDnsPolicy.isPublicInternetAddress(address)) {
                             secureAddresses.add(address)
@@ -274,14 +288,21 @@ internal object TelegramDnsPolicy {
             if (a == 169 && b == 254) return false
             if (a == 172 && b in 16..31) return false
             if (a == 192 && b == 168) return false
-            if (a == 192 && b == 0 && c == 0) return false
-            if (a == 192 && b == 0 && c == 2) return false
+            if (a == 192 && b == 0) return false // IETF protocol assignments and documentation
+            if (a == 192 && b == 88 && c == 99) return false // Deprecated 6to4 relay anycast
             if (a == 198 && (b == 18 || b == 19)) return false
             if (a == 198 && b == 51 && c == 100) return false
             if (a == 203 && b == 0 && c == 113) return false
         } else if (bytes.size == 16) {
-            if ((bytes[0] and 0xfe) == 0xfc) return false // IPv6 unique-local fc00::/7
-            if (bytes[0] == 0xff) return false
+            // Accept only global-unicast 2000::/3; reject ULA, link-local,
+            // multicast, documentation, benchmarking and other special ranges.
+            if ((bytes[0] and 0xe0) != 0x20) return false
+            if (bytes[0] == 0x20 && bytes[1] == 0x01) {
+                if (bytes[2] == 0x0d && bytes[3] == 0xb8) return false // 2001:db8::/32 documentation
+                if (bytes[2] == 0x00 && bytes[3] == 0x02 && bytes[4] == 0x00) return false // 2001:2::/48 benchmarking
+                if (bytes[2] == 0x00 && (bytes[3] and 0xf0) == 0x10) return false // 2001:10::/28 ORCHID
+                if (bytes[2] == 0x00 && (bytes[3] and 0xf0) == 0x20) return false // 2001:20::/28 ORCHIDv2
+            }
         }
         return true
     }
