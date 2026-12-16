@@ -92,6 +92,10 @@ object ServerApiClient {
     }
 
     fun syncVisualFlow(context: Context, botId: String, blocks: List<FlowBlock>): Int {
+        val validationErrors = FlowEngine.validate(blocks)
+        require(validationErrors.isEmpty()) {
+            "Workflow validation failed: " + validationErrors.take(8).joinToString("; ")
+        }
         val flow = org.json.JSONArray()
         val pendingConditions = mutableListOf<Triple<String, String, String>>()
         var elseNextReply = false
