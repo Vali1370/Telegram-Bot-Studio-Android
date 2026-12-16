@@ -766,7 +766,17 @@ private fun BotStudioApp() {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(if (en) "Title" else "عنوان") }, singleLine = true)
-                    OutlinedTextField(value = detail, onValueChange = { detail = it }, label = { Text(if (en) "Description / message" else "توضیح / متن پیام") }, minLines = 2)
+                    if (current.kind == "keyboard") {
+                        Text(
+                            if (en) "Reply keyboard JSON example is prefilled. For inline buttons, use inline_keyboard with text and callback_data (or an HTTPS URL). Callback data becomes the next workflow input." else "نمونه JSON صفحه‌کلید معمولی از قبل وارد شده است. برای دکمه شیشه‌ای از inline_keyboard همراه text و callback_data (یا نشانی HTTPS) استفاده کنید. مقدار callback_data به‌عنوان ورودی مرحله بعد گردش‌کار بررسی می‌شود.",
+                            color = Muted, fontSize = 11.sp
+                        )
+                    }
+                    OutlinedTextField(
+                        value = detail, onValueChange = { detail = it },
+                        label = { Text(if (current.kind == "keyboard") "Telegram reply_markup JSON" else if (en) "Description / message" else "توضیح / متن پیام") },
+                        minLines = if (current.kind == "keyboard") 5 else 2
+                    )
                 }
             },
             confirmButton = {
