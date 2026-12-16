@@ -89,6 +89,9 @@ class TelegramPollingService : Service() {
                     retryDelayMs = 2_000L
                     for (update in updates) {
                         if (botWorker.stopped || currentWorker.isInterrupted) break
+                        if (update.callbackQueryId.isNotBlank()) {
+                            TelegramBotApi.answerCallbackQuery(token, update.callbackQueryId)
+                        }
                         val stateScope = "${update.chatId}:${update.userId.ifBlank { update.chatId }}"
                         val flow = FlowEngine.execute(
                             update.text,
@@ -105,9 +108,10 @@ class TelegramPollingService : Service() {
                             ),
                             UserStateStore.load(this, username, stateScope)
                         )
-                        flow.replies.forEach { reply ->
+                        flow.replies.forEachIndexed { index, reply ->
                             if (reply.isNotBlank() && !botWorker.stopped) {
-                                TelegramBotApi.sendMessage(token, update.chatId, reply)
+                                val markup = flow.replyMarkups.getOrNull(index)
+                                TelegramBotApi.sendMessage(token, update.chatId, reply, markup)
                             }
                         }
                         if (flow.success) UserStateStore.save(this, username, stateScope, flow.userState)
