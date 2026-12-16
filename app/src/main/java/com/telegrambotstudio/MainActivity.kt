@@ -457,8 +457,7 @@ private fun BotStudioApp() {
     val prefs = remember { context.getSharedPreferences("bot_studio_flows", android.content.Context.MODE_PRIVATE) }
     val defaults = listOf(
         FlowBlock(1L, "trigger", if (en) "Incoming message" else "دریافت پیام", if (en) "Starts when a user sends a message" else "با دریافت پیام از کاربر آغاز می‌شود"),
-        FlowBlock(2L, "condition", if (en) "Check condition" else "بررسی شرط", if (en) "Evaluate message text or variables" else "متن پیام یا متغیرها را بررسی می‌کند"),
-        FlowBlock(3L, "reply", if (en) "Send a reply" else "ارسال پاسخ", if (en) "Send a text response to the user" else "یک پاسخ متنی برای کاربر می‌فرستد")
+        FlowBlock(2L, "reply", if (en) "Automatic reply" else "پاسخ خودکار", if (en) "Thanks for your message! How can I help?" else "سلام! پیام شما دریافت شد. چطور می‌توانم کمک کنم؟")
     )
     fun encode(blocks: List<FlowBlock>): String {
         val array = org.json.JSONArray()
@@ -469,10 +468,19 @@ private fun BotStudioApp() {
     }
     fun decode(raw: String): List<FlowBlock> = try {
         val array = org.json.JSONArray(raw)
-        (0 until array.length()).map { i ->
+        val parsed = (0 until array.length()).map { i ->
             val item = array.getJSONObject(i)
             FlowBlock(item.getLong("id"), item.getString("kind"), item.getString("title"), item.getString("detail"))
         }
+        // Migrate the original placeholder workflow: its descriptive condition was
+        // not a valid rule, so FlowEngine rejected every incoming update.
+        val oldPlaceholder = parsed.size == 3 &&
+            parsed[0].kind == "trigger" &&
+            parsed[1].kind == "condition" &&
+            parsed[1].detail in setOf("Evaluate message text or variables", "متن پیام یا متغیرها را بررسی می‌کند") &&
+            parsed[2].kind == "reply" &&
+            parsed[2].detail in setOf("Send a text response to the user", "یک پاسخ متنی برای کاربر می‌فرستد")
+        if (oldPlaceholder) defaults else parsed
     } catch (_: Exception) { defaults }
     var selectedBotUsername by remember { mutableStateOf(bots.firstOrNull()?.username.orEmpty()) }
     var showBotPicker by remember { mutableStateOf(false) }
@@ -636,7 +644,8 @@ private fun BotStudioApp() {
             Triple("delete_variable", if (en) "Delete value" else "حذف مقدار", if (en) "Remove a saved variable from this chat" else "متغیر ذخیره‌شده را از این گفتگو حذف می‌کند")
         )
         val visibleChoices = choices.filter { (kind, title, detail) ->
-            val categoryMatch = when (blockCategory) {
+            val triggerAllowed = kind != "trigger" || blocks.none { it.kind == "trigger" }
+            val categoryMatch = triggerAllowed && when (blockCategory) {
                 "flow" -> kind == "trigger" || kind == "reply"
                 "logic" -> kind == "condition" || kind == "else_if" || kind == "else"
                 "data" -> kind.endsWith("variable")
