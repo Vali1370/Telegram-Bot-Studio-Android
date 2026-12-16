@@ -31,6 +31,22 @@ private val Muted = Color(0xFF9AA8BA)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // If Android did not recreate the sticky service, resume bots when
+        // the user next opens the app. ACTION_START is idempotent in the service.
+        loadActivePollingBots(this).forEach { username ->
+            val serviceIntent = android.content.Intent(this, TelegramPollingService::class.java)
+                .setAction(TelegramPollingService.ACTION_START)
+                .putExtra(TelegramPollingService.EXTRA_BOT_USERNAME, username)
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    startForegroundService(serviceIntent)
+                } else {
+                    startService(serviceIntent)
+                }
+            } catch (_: Exception) {
+                // Keep the UI available; the Bots screen can start polling manually.
+            }
+        }
         setContent { BotStudioApp() }
     }
 }
