@@ -477,6 +477,9 @@ private fun BotStudioApp() {
     var selectedBotUsername by remember { mutableStateOf(bots.firstOrNull()?.username.orEmpty()) }
     var showBotPicker by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
+    var showBlockPicker by remember { mutableStateOf(false) }
+    var blockSearch by remember { mutableStateOf("") }
+    var blockCategory by remember { mutableStateOf("all") }
     var blocks by remember { mutableStateOf(decode(loadFlowBlocks(context, bots.firstOrNull()?.username.orEmpty()).let { encode(it) })) }
     LaunchedEffect(selectedBotUsername) {
         blocks = decode(prefs.getString(flowPreferenceKey(selectedBotUsername), null)
@@ -538,59 +541,21 @@ private fun BotStudioApp() {
                 Text(if (en) "Templates" else "قالب‌های آماده")
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            listOf(
-                Triple("trigger", if (en) "+ Trigger" else "+ شروع", Accent),
-                Triple("condition", if (en) "+ Condition" else "+ شرط", Color(0xFF13A88A)),
-                Triple("else_if", if (en) "+ Else If" else "+ وگرنه اگر", Color(0xFFB18AE0)),
-                Triple("else", if (en) "+ Else" else "+ در غیر این صورت", Color(0xFF8E7CC3)),
-                Triple("reply", if (en) "+ Reply" else "+ پاسخ", Color(0xFFE6A23C)),
-                Triple("set_variable", if (en) "+ Set variable" else "+ متغیر", Color(0xFF4DB6AC)),
-                Triple("increment_variable", if (en) "+ Counter" else "+ شمارنده", Color(0xFF80CBC4))
-            ).forEach { (kind, label, _) ->
-                OutlinedButton(onClick = {
-                    val title = when (kind) {
-                        "trigger" -> if (en) "Incoming message" else "دریافت پیام"
-                        "condition" -> if (en) "Check condition" else "بررسی شرط"
-                        "else_if" -> if (en) "Else If branch" else "شاخه وگرنه اگر"
-                        "else" -> if (en) "Else branch" else "شاخه در غیر این صورت"
-                        "set_variable" -> if (en) "Set variable" else "تنظیم متغیر"
-                        "increment_variable" -> if (en) "Increment counter" else "افزایش شمارنده"
-                        "reset_variable" -> if (en) "Reset variable" else "صفر کردن متغیر"
-                        "delete_variable" -> if (en) "Delete variable" else "حذف متغیر"
-                        else -> if (en) "Send a reply" else "ارسال پاسخ"
-                    }
-                    val detail = when (kind) {
-                        "trigger" -> if (en) "Starts when a user sends a message" else "با دریافت پیام از کاربر آغاز می‌شود"
-                        "condition" -> if (en) "Evaluate message text or variables" else "متن پیام یا متغیرها را بررسی می‌کند"
-                        "else_if" -> if (en) "Run when previous branches failed and this condition matches" else "اگر شاخه‌های قبلی اجرا نشدند و این شرط برقرار بود اجرا می‌شود"
-                        "else" -> if (en) "Run the next reply when all previous conditions fail" else "پاسخ بعدی را وقتی همه شرط‌های قبلی برقرار نیستند اجرا می‌کند"
-                        "set_variable" -> if (en) "Set a persistent value: name=value" else "ذخیره یک مقدار ماندگار: name=value"
-                        "increment_variable" -> if (en) "Increase a saved integer counter: name or name=step (default 1)" else "افزایش شمارنده عددی ذخیره‌شده: name یا name=step (پیش‌فرض ۱)"
-                        "reset_variable" -> if (en) "Set an existing or new variable to 0; enter its name" else "متغیر را صفر می‌کند؛ فقط نام آن را وارد کنید"
-                        "delete_variable" -> if (en) "Remove a variable from this user's saved state" else "متغیر را از وضعیت ذخیره‌شده این کاربر حذف می‌کند"
-                        else -> if (en) "Send a text response to the user" else "یک پاسخ متنی برای کاربر می‌فرستد"
-                    }
-                    save(blocks + FlowBlock(nextId++, kind, title, detail))
-                }, modifier = Modifier.width(122.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 9.dp)) {
-                    Text(label, fontSize = 11.sp, maxLines = 1)
-                }
-            }
+        Button(onClick = { blockSearch = ""; blockCategory = "all"; showBlockPicker = true },
+            modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 14.dp)) {
+            Icon(Icons.Default.AddCircle, null); Spacer(Modifier.width(8.dp))
+            Text(if (en) "Add a step" else "افزودن مرحله به ربات")
+            Spacer(Modifier.weight(1f))
+            Icon(Icons.Default.Tune, null)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            listOf(
-                Triple("reset_variable", if (en) "+ Reset variable" else "+ صفرکردن متغیر", Color(0xFF64B5F6)),
-                Triple("delete_variable", if (en) "+ Delete variable" else "+ حذف متغیر", Color(0xFFE57373))
-            ).forEach { (kind, label, _) ->
-                OutlinedButton(onClick = {
-                    val title = if (kind == "reset_variable") {
-                        if (en) "Reset variable" else "صفر کردن متغیر"
-                    } else if (en) "Delete variable" else "حذف متغیر"
-                    val detail = if (kind == "reset_variable") {
-                        if (en) "Enter variable name to set it to 0" else "نام متغیر را وارد کنید تا مقدار آن صفر شود"
-                    } else if (en) "Enter variable name to remove it" else "نام متغیر را وارد کنید تا حذف شود"
-                    save(blocks + FlowBlock(nextId++, kind, title, detail))
-                }, modifier = Modifier.weight(1f)) { Text(label, fontSize = 11.sp, maxLines = 1) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { showTemplates = true }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.AutoAwesome, null); Spacer(Modifier.width(5.dp))
+                Text(if (en) "Ready templates" else "قالب‌های آماده", fontSize = 11.sp)
+            }
+            OutlinedButton(onClick = { previewResult = null }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.PlayCircleOutline, null); Spacer(Modifier.width(5.dp))
+                Text(if (en) "Test flow below" else "آزمایش گردش‌کار", fontSize = 11.sp)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -657,6 +622,71 @@ private fun BotStudioApp() {
             Text(resultText, color = Color(0xFFB8C7D9), fontSize = 12.sp, modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(12.dp))
         }
         InfoCard(if (en) "Saved on this device" else "ذخیره‌شده روی دستگاه", if (en) "Workflow edits are saved locally. This preview runs the flow engine on-device; it does not yet connect to Telegram or send real messages." else "ویرایش‌ها محلی ذخیره می‌شوند. این پیش‌نمایش موتور گردش کار را روی گوشی اجرا می‌کند؛ هنوز به تلگرام وصل نمی‌شود و پیام واقعی نمی‌فرستد.")
+    }
+    if (showBlockPicker) {
+        val choices = listOf(
+            Triple("trigger", if (en) "Incoming message" else "شروع با پیام دریافتی", if (en) "Starts the workflow when a Telegram message arrives" else "با دریافت پیام جدید، گردش‌کار را آغاز می‌کند"),
+            Triple("reply", if (en) "Send a reply" else "ارسال پاسخ", if (en) "Send text; supports {first_name}, {message} and variables" else "ارسال متن؛ پشتیبانی از {first_name}، {message} و متغیرها"),
+            Triple("condition", if (en) "If condition" else "اگر شرط برقرار بود", if (en) "Check text, Telegram fields or saved values" else "متن پیام، اطلاعات تلگرام یا مقدارهای ذخیره‌شده را بررسی می‌کند"),
+            Triple("else_if", if (en) "Else if" else "وگرنه اگر", if (en) "Try another condition if the previous branch did not match" else "اگر شاخه قبلی برقرار نبود، شرط دیگری را بررسی می‌کند"),
+            Triple("else", if (en) "Else / fallback" else "در غیر این صورت", if (en) "Fallback branch when earlier conditions do not match" else "وقتی شرط‌های قبلی برقرار نباشند اجرا می‌شود"),
+            Triple("set_variable", if (en) "Save a value" else "ذخیره مقدار", if (en) "Save text as name=value for each chat" else "ذخیره متن با ساختار name=value برای هر گفتگو"),
+            Triple("increment_variable", if (en) "Counter" else "شمارنده", if (en) "Increase a saved number: name or name=step" else "افزایش عدد ذخیره‌شده: name یا name=step"),
+            Triple("reset_variable", if (en) "Reset value" else "صفر کردن مقدار", if (en) "Set a saved variable to zero" else "مقدار متغیر ذخیره‌شده را صفر می‌کند"),
+            Triple("delete_variable", if (en) "Delete value" else "حذف مقدار", if (en) "Remove a saved variable from this chat" else "متغیر ذخیره‌شده را از این گفتگو حذف می‌کند")
+        )
+        val visibleChoices = choices.filter { (kind, title, detail) ->
+            val categoryMatch = when (blockCategory) {
+                "flow" -> kind == "trigger" || kind == "reply"
+                "logic" -> kind == "condition" || kind == "else_if" || kind == "else"
+                "data" -> kind.endsWith("variable")
+                else -> true
+            }
+            categoryMatch && (title.contains(blockSearch, true) || detail.contains(blockSearch, true))
+        }
+        AlertDialog(
+            onDismissRequest = { showBlockPicker = false },
+            title = { Text(if (en) "Add a workflow step" else "افزودن مرحله به گردش‌کار") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text(if (en) "Choose what your bot should do next. You can edit every step later." else "انتخاب کنید ربات در مرحله بعد چه کاری انجام دهد. همه مراحل بعداً قابل ویرایش هستند.",
+                        color = Muted, fontSize = 12.sp)
+                    OutlinedTextField(value = blockSearch, onValueChange = { blockSearch = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        label = { Text(if (en) "Search actions" else "جستجوی قابلیت‌ها") })
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("all" to (if (en) "All" else "همه"),
+                            "flow" to (if (en) "Start & reply" else "شروع و پاسخ"),
+                            "logic" to (if (en) "Logic" else "منطق"),
+                            "data" to (if (en) "Variables" else "متغیرها")).forEach { (key, label) ->
+                            FilterChip(selected = blockCategory == key, onClick = { blockCategory = key },
+                                label = { Text(label, fontSize = 11.sp) })
+                        }
+                    }
+                    visibleChoices.forEach { (kind, title, detail) ->
+                        OutlinedButton(onClick = {
+                            val colorTitle = title
+                            save(blocks + FlowBlock(nextId++, kind, colorTitle, detail))
+                            showBlockPicker = false
+                        }, modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+                                Text(title, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text(detail, color = Muted, fontSize = 10.sp, maxLines = 2)
+                            }
+                            Icon(Icons.Default.Add, null, tint = Accent)
+                        }
+                    }
+                    if (visibleChoices.isEmpty()) Text(if (en) "No matching actions." else "قابلیتی با این عبارت پیدا نشد.",
+                        color = Muted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showBlockPicker = false }) { Text(if (en) "Close" else "بستن") } },
+            containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White
+        )
     }
     if (showTemplates) AlertDialog(
         onDismissRequest = { showTemplates = false },
