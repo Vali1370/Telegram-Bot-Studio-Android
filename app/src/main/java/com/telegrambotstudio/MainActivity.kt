@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -115,11 +116,11 @@ private fun BotStudioApp() {
     var bots by remember { mutableStateOf(loadSavedBots(context)) }
     var recentChats by remember { mutableStateOf(loadRecentChats(context)) }
     LaunchedEffect(bots) { saveBots(context, bots) }
-    val nav = if (isEnglish) listOf("Home", "Bots", "Flow Builder", "Settings") else listOf("خانه", "ربات‌ها", "طراحی ربات", "تنظیمات")
+    val nav = if (isEnglish) listOf("Home", "Bots", "Flow", "Chats", "Settings") else listOf("خانه", "ربات‌ها", "طراحی", "گفتگوها", "تنظیمات")
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Navy, surface = Panel)) {
         Scaffold(containerColor = Navy, bottomBar = {
             NavigationBar(containerColor = Panel) {
-                val icons = listOf(Icons.Default.Home, Icons.Default.SmartToy, Icons.Default.AccountTree, Icons.Default.Settings)
+                val icons = listOf(Icons.Default.Home, Icons.Default.SmartToy, Icons.Default.AccountTree, Icons.Default.Chat, Icons.Default.Settings)
                 nav.forEachIndexed { index, label ->
                     NavigationBarItem(selected = selectedTab == index, onClick = { selectedTab = index },
                         icon = { Icon(icons[index], contentDescription = label) }, label = { Text(label, fontSize = 10.sp) })
@@ -135,7 +136,10 @@ private fun BotStudioApp() {
                     TextButton(onClick = { isEnglish = !isEnglish }) { Text(if (isEnglish) "فارسی" else "English", color = Color.White) }
                 }
                 when (selectedTab) {
-                    0 -> HomeScreen(isEnglish, bots.size, { showAdd = true }, { selectedTab = 2 })
+                    0 -> HomeScreen(
+                        isEnglish, bots.size, activePollingBots.size, recentChats.size,
+                        { showAdd = true }, { selectedTab = 2 }, { selectedTab = 3 }
+                    )
                     1 -> BotsScreen(isEnglish, bots, { showAdd = true }, { botPendingDeletion = it }) { bot ->
                         selectedBot = bot
                         activePollingBots = loadActivePollingBots(context)
@@ -146,6 +150,15 @@ private fun BotStudioApp() {
                         showSendMessage = true
                     }
                     2 -> FlowScreen(isEnglish, bots)
+                    3 -> RecentChatsScreen(isEnglish, recentChats, bots) { bot, selectedChatId ->
+                        selectedBot = bot
+                        chatId = selectedChatId
+                        outgoingMessage = ""
+                        sendStatus = null
+                        pollStatus = null
+                        activePollingBots = loadActivePollingBots(context)
+                        showSendMessage = true
+                    }
                     else -> SettingsScreen(isEnglish, context, bots)
                 }
             }
@@ -316,20 +329,38 @@ private fun BotStudioApp() {
         }
     }
 }
-@Composable private fun HomeScreen(en: Boolean, count: Int, add: () -> Unit, builder: () -> Unit) {
-    Text(if (en) "Your automation workspace" else "فضای مدیریت و اتوماسیون شما", color = Muted)
-    Spacer(Modifier.height(16.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        StatCard(if (en) "Your bots" else "ربات‌های شما", count.toString(), Modifier.weight(1f))
-        StatCard(if (en) "Runtime" else "وضعیت اجرا", if (en) "Ready" else "آماده‌سازی", Modifier.weight(1f))
+@Composable private fun HomeScreen(
+    en: Boolean, count: Int, activeCount: Int, chatCount: Int,
+    add: () -> Unit, builder: () -> Unit, openChats: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(
+            Modifier.fillMaxWidth().background(
+                Brush.linearGradient(listOf(Color(0xFF4038A8), Color(0xFF176B83))),
+                RoundedCornerShape(24.dp)
+            ).padding(20.dp)
+        ) {
+            Text(if (en) "YOUR WORKSPACE" else "فضای اختصاصی شما", color = Color(0xFFD8D5FF), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+            Spacer(Modifier.height(8.dp))
+            Text(if (en) "Build smarter Telegram bots." else "ربات‌های تلگرامی هوشمندتر بسازید.", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text(if (en) "Design conversations, manage bots and monitor activity in one place." else "مکالمه‌ها را طراحی کنید، ربات‌ها را مدیریت کنید و فعالیت‌ها را یک‌جا ببینید.", color = Color(0xFFE0E7FF), fontSize = 12.sp)
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = add, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF34318A))) {
+                Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(if (en) "Create your bot" else "ساخت ربات جدید")
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatCard(if (en) "Bots" else "ربات‌ها", count.toString(), Modifier.weight(1f))
+            StatCard(if (en) "Running" else "در حال اجرا", activeCount.toString(), Modifier.weight(1f))
+            StatCard(if (en) "Chats" else "گفتگوها", chatCount.toString(), Modifier.weight(1f))
+        }
+        Text(if (en) "Workspace tools" else "ابزارهای فضای کار", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        ActionCard(Icons.Default.AccountTree, if (en) "Visual flow builder" else "طراحی بصری گفتگو", if (en) "Create branches, conditions and dynamic replies" else "ساخت شاخه‌ها، شرط‌ها و پاسخ‌های پویا", builder)
+        ActionCard(Icons.Default.Chat, if (en) "Recent conversations" else "گفتگوهای اخیر", if (en) "Review chats and send a test message" else "مشاهده گفتگوها و ارسال پیام آزمایشی", openChats)
+        ActionCard(Icons.Default.Security, if (en) "Secure bot management" else "مدیریت امن ربات‌ها", if (en) "Tokens are protected with Android Keystore" else "توکن‌ها با Android Keystore محافظت می‌شوند", add)
+        InfoCard(if (en) "On-device mode" else "اجرای روی گوشی", if (en) "Bots can receive updates while Android allows the foreground service to run. Check battery optimization and notification permission if background work stops." else "ربات‌ها تا زمانی که اندروید اجازه اجرای سرویس پیش‌زمینه را بدهد پیام دریافت می‌کنند. اگر اجرای پس‌زمینه متوقف شد، مجوز اعلان و محدودیت باتری را بررسی کنید.")
     }
-    Spacer(Modifier.height(20.dp))
-    Text(if (en) "Quick actions" else "دسترسی سریع", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    ActionCard(Icons.Default.Add, if (en) "Create a bot" else "ساخت ربات جدید", if (en) "Add and configure a Telegram bot" else "افزودن و پیکربندی ربات تلگرام", add)
-    ActionCard(Icons.Default.AccountTree, if (en) "Visual flow builder" else "طراحی بصری مکالمه", if (en) "Build conversations with connected blocks" else "ساخت مکالمه با بلوک‌های متصل", builder)
-    Spacer(Modifier.height(12.dp))
-    InfoCard(if (en) "On-device execution" else "اجرای محلی", if (en) "Runs while Android allows the background service." else "تا زمانی که اندروید اجازه اجرای سرویس پس‌زمینه را بدهد فعال می‌ماند.")
-    InfoCard(if (en) "Server execution" else "اجرای سروری", if (en) "Designed for always-on webhook or polling deployment." else "برای اجرای دائمی با وب‌هوک یا پولینگ روی سرور طراحی می‌شود.")
 }
 @Composable private fun BotsScreen(en: Boolean, bots: List<Bot>, add: () -> Unit, deleteBot: (Bot) -> Unit, openBot: (Bot) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -345,6 +376,41 @@ private fun BotStudioApp() {
             Icon(Icons.Default.Send, contentDescription = if (en) "Send message" else "ارسال پیام", tint = Accent, modifier = Modifier.size(18.dp))
             IconButton(onClick = { deleteBot(bot) }) {
                 Icon(Icons.Default.Delete, contentDescription = if (en) "Delete bot" else "حذف ربات", tint = Color(0xFFE57373))
+            }
+        }
+    }
+}
+@Composable private fun RecentChatsScreen(en: Boolean, chats: List<ChatContact>, bots: List<Bot>, openChat: (Bot, String) -> Unit) {
+    var search by remember { mutableStateOf("") }
+    val filtered = chats.filter { chat ->
+        val bot = bots.firstOrNull { it.username.equals(chat.botUsername, true) }
+        bot != null && (chat.username.contains(search, true) || chat.chatId.contains(search, true) ||
+            chat.lastMessage.contains(search, true) || bot.name.contains(search, true) || bot.username.contains(search, true))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(if (en) "Conversations" else "گفتگوها", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text(if (en) "Recent chats collected from incoming bot updates." else "گفتگوهای اخیر ثبت‌شده از پیام‌های دریافتی ربات‌ها.", color = Muted, fontSize = 12.sp)
+        OutlinedTextField(value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
+            label = { Text(if (en) "Search chats, users or bots" else "جستجوی گفتگو، کاربر یا ربات") })
+        if (filtered.isEmpty()) {
+            InfoCard(if (en) "No conversations found" else "گفتگویی پیدا نشد",
+                if (chats.isEmpty()) {
+                    if (en) "Start receiving updates for one of your bots. Chats will appear here after users message the bot." else "دریافت پیام را برای یکی از ربات‌ها فعال کنید. پس از پیام کاربران به ربات، گفتگوها در اینجا نمایش داده می‌شوند."
+                } else { if (en) "Try another search phrase." else "عبارت جستجوی دیگری را امتحان کنید." })
+        } else {
+            filtered.forEach { chat ->
+                val bot = bots.firstOrNull { it.username.equals(chat.botUsername, true) } ?: return@forEach
+                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).clickable { openChat(bot, chat.chatId) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(42.dp).background(Color(0xFF303D69), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Icon(Icons.Default.ChatBubble, null, tint = Color(0xFFB9B3FF)) }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(chat.username.ifBlank { if (en) "Telegram chat" else "گفتگوی تلگرام" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(bot.name + " · " + bot.username, color = Accent, fontSize = 10.sp)
+                        Text(chat.lastMessage.ifBlank { chat.chatId }, color = Muted, fontSize = 11.sp, maxLines = 1)
+                    }
+                    Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                }
             }
         }
     }
