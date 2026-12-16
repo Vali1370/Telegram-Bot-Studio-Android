@@ -147,7 +147,7 @@ object FlowEngine {
         if (incomingMessage.isBlank()) return FlowExecutionResult(false, emptyList(), emptyList(), "Incoming message is empty.")
         val validationErrors = validate(blocks)
         if (validationErrors.isNotEmpty()) {
-            return FlowExecutionResult(false, emptyList(), emptyList(), validationErrors.joinToString("\\n"))
+            return FlowExecutionResult(false, emptyList(), emptyList(), validationErrors.joinToString("\n"))
         }
         val trace = mutableListOf("Trigger: incoming message received.")
         val state = userState.filterKeys { it.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}")) }.toMutableMap()
