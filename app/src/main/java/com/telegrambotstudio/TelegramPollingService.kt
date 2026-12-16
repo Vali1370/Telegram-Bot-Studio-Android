@@ -26,6 +26,20 @@ class TelegramPollingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val username = intent?.getStringExtra(EXTRA_BOT_USERNAME)?.trim().orEmpty().removePrefix("@")
         when (intent?.action) {
+            // START_STICKY may recreate the service with a null intent after process death.
+            // Restore only bots that were active before the process was terminated.
+            null -> {
+                val savedBots = loadPersistedActiveWorkers()
+                if (savedBots.isEmpty()) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                startForeground(NOTIFICATION_ID, buildNotification())
+                synchronized(lock) {
+                    savedBots.forEach { startWorkerLocked(it) }
+                    updateNotification()
+                }
+            }
             ACTION_STOP_ALL -> {
                 synchronized(lock) {
                     workers.values.forEach { stopWorker(it) }
@@ -54,18 +68,36 @@ class TelegramPollingService : Service() {
                     return START_NOT_STICKY
                 }
                 synchronized(lock) {
-                    val key = username.lowercase()
-                    if (workers.containsKey(key)) return START_NOT_STICKY
-                    startForeground(NOTIFICATION_ID, buildNotification())
-                    val botWorker = BotWorker(username)
-                    workers[key] = botWorker
-                    persistActiveWorkers()
-                    botWorker.thread = Thread({ poll(botWorker) }, "telegram-poll-$username").also { it.start() }
+                    startWorkerLocked(username)
                     updateNotification()
                 }
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
+    }
+
+    /** Must be called while holding [lock]. */
+    private fun startWorkerLocked(username: String) {
+        val normalized = username.trim().removePrefix("@")
+        if (normalized.isBlank()) return
+        val key = normalized.lowercase()
+        if (workers.containsKey(key)) return
+        if (workers.isEmpty()) startForeground(NOTIFICATION_ID, buildNotification())
+        val botWorker = BotWorker(normalized)
+        workers[key] = botWorker
+        persistActiveWorkers()
+        botWorker.thread = Thread({ poll(botWorker) }, "telegram-poll-$normalized").also { it.start() }
+    }
+
+    private fun loadPersistedActiveWorkers(): List<String> = try {
+        val raw = getSharedPreferences(PREFS_ACTIVE_BOTS, MODE_PRIVATE)
+            .getString(KEY_ACTIVE_BOTS, "[]") ?: "[]"
+        val names = JSONArray(raw)
+        (0 until names.length()).mapNotNull { index ->
+            names.optString(index).trim().removePrefix("@").takeIf { it.isNotBlank() }
+        }.distinctBy { it.lowercase() }
+    } catch (_: Exception) {
+        emptyList()
     }
 
     private fun stopWorker(worker: BotWorker) {
