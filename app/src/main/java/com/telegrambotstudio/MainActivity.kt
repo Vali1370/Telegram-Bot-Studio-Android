@@ -490,9 +490,13 @@ private fun BotStudioApp() {
     var blockCategory by remember { mutableStateOf("all") }
     var blocks by remember { mutableStateOf(decode(loadFlowBlocks(context, bots.firstOrNull()?.username.orEmpty()).let { encode(it) })) }
     LaunchedEffect(selectedBotUsername) {
-        blocks = decode(prefs.getString(flowPreferenceKey(selectedBotUsername), null)
+        val loaded = decode(prefs.getString(flowPreferenceKey(selectedBotUsername), null)
             ?: prefs.getString("blocks", null)?.takeIf { selectedBotUsername.isNotBlank() }
             ?: encode(defaults))
+        blocks = loaded
+        // Persist migrations immediately so the background polling service reads
+        // the repaired workflow even if the user leaves this screen without editing.
+        prefs.edit().putString(flowPreferenceKey(selectedBotUsername), encode(loaded)).apply()
     }
     LaunchedEffect(bots.map { it.username }) {
         if (bots.isNotEmpty() && bots.none { it.username == selectedBotUsername }) {
