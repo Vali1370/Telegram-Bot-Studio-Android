@@ -50,6 +50,57 @@ object FlowEngine {
         }
     }
 
+    /** Validate editable workflows before preview, polling or remote sync. */
+    fun validate(blocks: List<FlowBlock>): List<String> {
+        val problems = mutableListOf<String>()
+        if (blocks.isEmpty()) return listOf("Add a trigger and at least one action.")
+        val seenIds = mutableSetOf<Long>()
+        val supportedKinds = setOf("trigger", "reply", "condition", "else_if", "else",
+            "set_variable", "increment_variable", "reset_variable", "delete_variable")
+        if (blocks.firstOrNull()?.kind != "trigger") problems += "The first block must be the incoming-message trigger."
+        if (blocks.count { it.kind == "trigger" } != 1) problems += "A workflow must contain exactly one trigger block."
+        blocks.forEachIndexed { index, block ->
+            if (!seenIds.add(block.id)) problems += "Block #${index + 1} has a duplicate ID (${block.id})."
+            if (block.kind !in supportedKinds) {
+                problems += "Block '${block.title}' uses unsupported type '${block.kind}'."
+                return@forEachIndexed
+            }
+            when (block.kind) {
+                "reply" -> if (block.detail.isBlank()) problems += "Reply block '${block.title}' cannot be empty."
+                "condition", "else_if" -> try {
+                    val rule = parseRule(block.detail)
+                        ?: throw IllegalArgumentException("Condition is missing an operator or value.")
+                    if (rule.operator in setOf("gt", "gte", "lt", "lte") && rule.expected.toDoubleOrNull() == null) {
+                        problems += "Numeric condition '${block.title}' must use a numeric value."
+                    }
+                } catch (error: IllegalArgumentException) {
+                    problems += "Condition '${block.title}': ${error.message ?: "invalid rule"}"
+                }
+                "set_variable" -> {
+                    val split = block.detail.indexOf('=')
+                    val name = if (split > 0) block.detail.substring(0, split).trim() else ""
+                    val value = if (split > 0) block.detail.substring(split + 1) else ""
+                    if (split <= 0 || !name.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) {
+                        problems += "Save Variable '${block.title}' must use name=value with a valid variable name."
+                    } else if (value.length > 1000) problems += "Variable value in '${block.title}' exceeds 1000 characters."
+                }
+                "increment_variable" -> {
+                    val parts = block.detail.trim().split('=', limit = 2)
+                    if (!parts[0].matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) {
+                        problems += "Counter '${block.title}' has an invalid variable name."
+                    } else if (parts.size == 2 && parts[1].trim().toIntOrNull() == null) {
+                        problems += "Counter '${block.title}' step must be a whole number."
+                    }
+                }
+                "reset_variable", "delete_variable" -> if (!block.detail.trim().matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}"))) {
+                    problems += "Variable action '${block.title}' has an invalid variable name."
+                }
+            }
+        }
+        if (blocks.none { it.kind == "reply" }) problems += "Add at least one Reply block."
+        return problems
+    }
+
     fun execute(
         incomingMessage: String,
         username: String,
@@ -58,7 +109,10 @@ object FlowEngine {
         userState: Map<String, String> = emptyMap()
     ): FlowExecutionResult {
         if (incomingMessage.isBlank()) return FlowExecutionResult(false, emptyList(), emptyList(), "Incoming message is empty.")
-        if (blocks.none { it.kind == "trigger" }) return FlowExecutionResult(false, emptyList(), emptyList(), "Add a trigger block first.")
+        val validationErrors = validate(blocks)
+        if (validationErrors.isNotEmpty()) {
+            return FlowExecutionResult(false, emptyList(), emptyList(), validationErrors.joinToString("\\n"))
+        }
         val trace = mutableListOf("Trigger: incoming message received.")
         val state = userState.filterKeys { it.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}")) }.toMutableMap()
         fun templateValues() = linkedMapOf("message" to incomingMessage, "username" to username).apply { putAll(variables); putAll(state) }
