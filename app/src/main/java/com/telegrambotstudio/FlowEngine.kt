@@ -8,7 +8,8 @@ data class FlowExecutionResult(
     val replies: List<String>,
     val trace: List<String>,
     val error: String? = null,
-    val userState: Map<String, String> = emptyMap()
+    val userState: Map<String, String> = emptyMap(),
+    val replyMarkups: List<String?> = emptyList()
 ) {
     val reply: String? get() = replies.lastOrNull()
 }
@@ -55,7 +56,7 @@ object FlowEngine {
         val problems = mutableListOf<String>()
         if (blocks.isEmpty()) return listOf("Add a trigger and at least one action.")
         val seenIds = mutableSetOf<Long>()
-        val supportedKinds = setOf("trigger", "reply", "condition", "else_if", "else",
+        val supportedKinds = setOf("trigger", "reply", "condition", "else_if", "else", "keyboard",
             "set_variable", "increment_variable", "reset_variable", "delete_variable")
         if (blocks.firstOrNull()?.kind != "trigger") problems += "The first block must be the incoming-message trigger."
         if (blocks.count { it.kind == "trigger" } != 1) problems += "A workflow must contain exactly one trigger block."
@@ -67,6 +68,41 @@ object FlowEngine {
             }
             when (block.kind) {
                 "reply" -> if (block.detail.isBlank()) problems += "Reply block '${block.title}' cannot be empty."
+                "keyboard" -> try {
+                    val markup = org.json.JSONObject(block.detail)
+                    val replyRows = markup.optJSONArray("keyboard")
+                    val inlineRows = markup.optJSONArray("inline_keyboard")
+                    if ((replyRows == null) == (inlineRows == null)) {
+                        problems += "Keyboard '${block.title}' must contain exactly one keyboard or inline_keyboard array."
+                    } else {
+                        val rows = replyRows ?: inlineRows!!
+                        var count = 0
+                        for (rowIndex in 0 until rows.length()) {
+                            val row = rows.optJSONArray(rowIndex)
+                            if (row == null || row.length() == 0) {
+                                problems += "Keyboard '${block.title}' contains an empty or invalid row."
+                                continue
+                            }
+                            for (buttonIndex in 0 until row.length()) {
+                                count++
+                                val button = row.optJSONObject(buttonIndex)
+                                if (replyRows != null) {
+                                    if (button == null || button.optString("text").isBlank()) problems += "Reply keyboard buttons need non-empty text."
+                                } else {
+                                    val text = button?.optString("text").orEmpty()
+                                    val callback = button?.optString("callback_data").orEmpty()
+                                    val url = button?.optString("url").orEmpty()
+                                    if (text.isBlank() || (callback.isBlank() && url.isBlank())) problems += "Inline buttons need text and callback_data or url."
+                                    if (callback.toByteArray(Charsets.UTF_8).size !in 1..64 && callback.isNotBlank()) problems += "Inline callback_data must be 1–64 bytes."
+                                    if (url.isNotBlank() && !url.startsWith("https://") && !url.startsWith("http://")) problems += "Inline button URLs must use HTTP or HTTPS."
+                                }
+                            }
+                        }
+                        if (count !in 1..100) problems += "A keyboard must contain 1–100 buttons."
+                    }
+                } catch (_: Exception) {
+                    problems += "Keyboard '${block.title}' must contain valid Telegram reply_markup JSON."
+                }
                 "condition", "else_if" -> try {
                     val rule = parseRule(block.detail)
                         ?: throw IllegalArgumentException("Condition is missing an operator or value.")
@@ -117,12 +153,18 @@ object FlowEngine {
         val state = userState.filterKeys { it.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,39}")) }.toMutableMap()
         fun templateValues() = linkedMapOf("message" to incomingMessage, "username" to username).apply { putAll(variables); putAll(state) }
         val replies = mutableListOf<String>()
+        val replyMarkups = mutableListOf<String?>()
+        var pendingMarkup: String? = null
         val pendingRules = mutableListOf<Rule>()
         var lastConditionMatched: Boolean? = null
         var branchReplyGate: Boolean? = null
         for (block in blocks) {
             when (block.kind) {
                 "trigger" -> Unit
+                "keyboard" -> {
+                    pendingMarkup = block.detail
+                    trace += "Keyboard attached to the next matching reply."
+                }
                 "set_variable" -> {
                     val split = block.detail.indexOf('=')
                     if (split <= 0) return FlowExecutionResult(false, replies, trace, "Use variable syntax name=value.", state.toMap())
@@ -220,13 +262,15 @@ object FlowEngine {
                         var rendered = block.detail
                         values.forEach { (key, value) -> rendered = rendered.replace("{$key}", value) }
                         replies += rendered
+                        replyMarkups += pendingMarkup
                     }
+                    pendingMarkup = null
                     pendingRules.clear()
                 }
             }
         }
         if (pendingRules.isNotEmpty()) trace += "Warning: condition block(s) at the end have no following reply."
         trace += "Workflow produced ${replies.size} reply message(s)."
-        return FlowExecutionResult(true, replies, trace, userState = state.toMap())
+        return FlowExecutionResult(true, replies, trace, userState = state.toMap(), replyMarkups = replyMarkups)
     }
 }
