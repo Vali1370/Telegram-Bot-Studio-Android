@@ -5,6 +5,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
@@ -138,61 +140,139 @@ object TelegramBotApi {
 
     private fun request(token: String, method: String, body: JSONObject): JSONObject {
         require(token.isNotBlank()) { "Bot token is empty." }
-        val host = "api.telegram.org"
-        val resolved = try {
-            InetAddress.getAllByName(host)
-        } catch (error: UnknownHostException) {
-            throw IllegalStateException(
-                "DNS could not resolve api.telegram.org. Check your internet, Private DNS, VPN or proxy settings. / " +
-                    "نام دامنه تلگرام در DNS پیدا نشد؛ اینترنت، DNS خصوصی، VPN یا پراکسی را بررسی کنید.",
-                error
-            )
-        }
-        val privateAddress = resolved.firstOrNull {
-            it.isAnyLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress || it.isSiteLocalAddress
-        }
-        if (privateAddress != null) {
-            val address = privateAddress.hostAddress ?: "unknown"
-            throw IllegalStateException(
-                "Unsafe DNS result: api.telegram.org resolved to private/local IP $address, not a public Telegram server. " +
-                    "Disable custom/Private DNS, ad-blocking DNS, VPN or proxy, then try another network (for example mobile data). " +
-                    "/ پاسخ DNS برای api.telegram.org یک IP خصوصی ($address) است، نه سرور عمومی تلگرام. " +
-                    "DNS خصوصی/سفارشی، مسدودکننده تبلیغات، VPN یا پراکسی را موقتاً غیرفعال کنید یا با اینترنت دیگری (مثلاً دیتای موبایل) امتحان کنید."
-            )
-        }
-        val connection = (URL("https://$host/bot$token/$method").openConnection() as HttpURLConnection)
+        val client = okhttp3.OkHttpClient.Builder()
+            .dns { hostname ->
+                if (hostname.equals("api.telegram.org", ignoreCase = true)) {
+                    TelegramDnsResolver.resolve()
+                } else {
+                    okhttp3.Dns.SYSTEM.lookup(hostname)
+                }
+            }
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        val mediaType = "application/json; charset=utf-8".toMediaType()
+        val request = okhttp3.Request.Builder()
+            .url("https://api.telegram.org/bot$token/$method")
+            .post(body.toString().toRequestBody(mediaType))
+            .build()
         try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 15000
-            connection.readTimeout = 15000
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            val json = try { JSONObject(response) } catch (_: Exception) {
-                throw IllegalStateException("Telegram returned an unreadable response (HTTP $status).")
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                val json = try { JSONObject(raw) } catch (_: Exception) {
+                    throw IllegalStateException("Telegram returned an unreadable response (HTTP ${response.code}).")
+                }
+                if (!response.isSuccessful || !json.optBoolean("ok", false)) {
+                    throw IllegalStateException(json.optString("description", "Telegram request failed."))
+                }
+                return json
             }
-            if (status !in 200..299 || !json.optBoolean("ok", false)) {
-                val description = json.optString("description", "Telegram request failed.")
-                throw IllegalStateException(description)
-            }
-            return json
-        } catch (error: SocketTimeoutException) {
+        } catch (error: java.net.UnknownHostException) {
             throw IllegalStateException(
-                "Connection to Telegram timed out. Check your network or VPN/proxy route. / " +
-                    "اتصال به تلگرام بیش از حد طول کشید؛ شبکه یا مسیر VPN/پراکسی را بررسی کنید.",
+                "DNS could not find a safe public address for api.telegram.org. System DNS and secure DNS fallbacks failed. / " +
+                    "هیچ نشانی عمومی و امنی برای سرور تلگرام از DNS سیستم یا DNS امن دریافت نشد.",
                 error
             )
-        } catch (error: ConnectException) {
+        } catch (error: java.net.SocketTimeoutException) {
             throw IllegalStateException(
-                "Could not reach Telegram at the resolved server address. Check DNS, VPN/proxy and network access. / " +
-                    "اتصال به سرور تلگرام برقرار نشد؛ DNS، VPN/پراکسی و دسترسی شبکه را بررسی کنید.",
+                "Connection to Telegram timed out. Check network access or VPN/proxy routing. / " +
+                    "اتصال به تلگرام بیش از حد طول کشید؛ دسترسی شبکه یا مسیر VPN/پراکسی را بررسی کنید.",
                 error
             )
-        } finally {
-            connection.disconnect()
+        } catch (error: java.io.IOException) {
+            throw IllegalStateException(
+                "Could not establish a secure HTTPS connection to Telegram. Check network access, DNS and VPN/proxy routing. / " +
+                    "اتصال امن HTTPS به تلگرام برقرار نشد؛ شبکه، DNS و مسیر VPN/پراکسی را بررسی کنید.",
+                error
+            )
         }
+    }
+}
+
+/**
+ * Resolves Telegram through the Android resolver first, then uses independent
+ * DNS-over-HTTPS providers if the system only returns non-public addresses.
+ * OkHttp keeps api.telegram.org as the URL host, so TLS SNI and certificate
+ * verification still use the real Telegram hostname when connecting to an IP.
+ */
+internal object TelegramDnsResolver {
+    private const val HOST = "api.telegram.org"
+
+    fun resolve(): List<InetAddress> {
+        val systemAddresses = try {
+            InetAddress.getAllByName(HOST).toList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val safeSystem = systemAddresses.filter(TelegramDnsPolicy::isPublicInternetAddress).distinct()
+        if (safeSystem.isNotEmpty()) return safeSystem
+
+        val secureAddresses = linkedSetOf<InetAddress>()
+        listOf(
+            "https://dns.google/resolve?name=$HOST&type=A",
+            "https://dns.google/resolve?name=$HOST&type=AAAA",
+            "https://cloudflare-dns.com/dns-query?name=$HOST&type=A",
+            "https://cloudflare-dns.com/dns-query?name=$HOST&type=AAAA"
+        ).forEach { endpoint ->
+            try {
+                val connection = (URL(endpoint).openConnection() as HttpURLConnection)
+                connection.connectTimeout = 5000
+                connection.readTimeout = 5000
+                connection.setRequestProperty("Accept", "application/dns-json")
+                try {
+                    val raw = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val answers = JSONObject(raw).optJSONArray("Answer") ?: return@forEach
+                    for (index in 0 until answers.length()) {
+                        val value = answers.optJSONObject(index)?.optString("data").orEmpty().trim()
+                        val isIpLiteral = value.matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) || value.contains(":")
+                        if (!isIpLiteral) continue
+                        val address = try { InetAddress.getByName(value) } catch (_: Exception) { null }
+                        if (address != null && TelegramDnsPolicy.isPublicInternetAddress(address)) {
+                            secureAddresses.add(address)
+                        }
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (_: Exception) {
+                // Try the next independent DoH endpoint; never trust an unsafe answer.
+            }
+        }
+        if (secureAddresses.isNotEmpty()) return secureAddresses.toList()
+
+        val observed = systemAddresses.firstOrNull()?.hostAddress
+        if (observed != null) {
+            throw IllegalStateException(
+                "Unsafe DNS result: api.telegram.org resolved to non-public IP $observed, and secure DNS fallback did not return a public address. " +
+                    "Check device DNS/VPN/proxy or try a network that permits DNS-over-HTTPS."
+            )
+        }
+        throw java.net.UnknownHostException("No public DNS answer for api.telegram.org.")
+    }
+}
+
+internal object TelegramDnsPolicy {
+    fun isPublicInternetAddress(address: InetAddress): Boolean {
+        if (address.isAnyLocalAddress || address.isLoopbackAddress ||
+            address.isLinkLocalAddress || address.isSiteLocalAddress || address.isMulticastAddress) return false
+        val bytes = address.address.map { it.toInt() and 0xff }
+        if (bytes.size == 4) {
+            val a = bytes[0]; val b = bytes[1]; val c = bytes[2]
+            if (a == 0 || a == 10 || a == 127 || a >= 224) return false
+            if (a == 100 && b in 64..127) return false // Shared address space (100.64.0.0/10)
+            if (a == 169 && b == 254) return false
+            if (a == 172 && b in 16..31) return false
+            if (a == 192 && b == 168) return false
+            if (a == 192 && b == 0 && c == 0) return false
+            if (a == 192 && b == 0 && c == 2) return false
+            if (a == 198 && (b == 18 || b == 19)) return false
+            if (a == 198 && b == 51 && c == 100) return false
+            if (a == 203 && b == 0 && c == 113) return false
+        } else if (bytes.size == 16) {
+            if ((bytes[0] and 0xfe) == 0xfc) return false // IPv6 unique-local fc00::/7
+            if (bytes[0] == 0xff) return false
+        }
+        return true
     }
 }
