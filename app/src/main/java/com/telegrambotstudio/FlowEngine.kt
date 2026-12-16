@@ -263,8 +263,8 @@ object FlowEngine {
                         values.forEach { (key, value) -> rendered = rendered.replace("{$key}", value) }
                         replies += rendered
                         replyMarkups += pendingMarkup
+                        pendingMarkup = null
                     }
-                    pendingMarkup = null
                     pendingRules.clear()
                 }
             }
