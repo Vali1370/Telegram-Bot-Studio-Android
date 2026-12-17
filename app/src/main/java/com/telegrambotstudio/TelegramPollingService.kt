@@ -186,13 +186,17 @@ class TelegramPollingService : Service() {
         } finally {
             synchronized(lock) {
                 val key = username.lowercase()
-                if (workers[key] === botWorker) workers.remove(key)
-                persistActiveWorkers()
-                if (workers.isEmpty()) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                } else {
-                    updateNotification()
+                // A worker removed by an explicit stop or onDestroy must not
+                // overwrite the persisted recovery list from its late finally block.
+                if (workers[key] === botWorker) {
+                    workers.remove(key)
+                    persistActiveWorkers()
+                    if (workers.isEmpty()) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    } else {
+                        updateNotification()
+                    }
                 }
             }
         }
