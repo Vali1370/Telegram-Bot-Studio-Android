@@ -97,8 +97,26 @@ object BotTokenVault {
 }
 
 object TelegramBotApi {
-    private val httpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+    @Volatile private var httpClient: okhttp3.OkHttpClient? = null
+
+    /** Apply an optional HTTP or SOCKS proxy to Telegram API traffic only. */
+    @Synchronized
+    fun configureProxy(type: String, host: String, port: Int) {
+        val normalized = type.trim().uppercase()
+        val proxy = if (host.isBlank()) null else {
+            require(normalized == "HTTP" || normalized == "SOCKS") { "Proxy type must be HTTP or SOCKS." }
+            require(port in 1..65535) { "Proxy port must be between 1 and 65535." }
+            java.net.Proxy(
+                if (normalized == "SOCKS") java.net.Proxy.Type.SOCKS else java.net.Proxy.Type.HTTP,
+                java.net.InetSocketAddress(host.trim(), port)
+            )
+        }
+        httpClient = buildClient(proxy)
+    }
+
+    private fun buildClient(proxy: java.net.Proxy? = null): okhttp3.OkHttpClient =
         okhttp3.OkHttpClient.Builder()
+            .proxy(proxy)
             .dns(object : okhttp3.Dns {
                 override fun lookup(hostname: String): List<InetAddress> =
                     if (hostname.equals("api.telegram.org", ignoreCase = true)) {
@@ -109,8 +127,50 @@ object TelegramBotApi {
             })
             .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
-            .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
             .build()
+
+    private fun client(): okhttp3.OkHttpClient =
+        httpClient ?: synchronized(this) {
+            httpClient ?: buildClient().also { httpClient = it }
+        }
+
+    fun sendDocument(context: Context, token: String, chatId: String, uri: android.net.Uri, caption: String = "") {
+        require(chatId.isNotBlank()) { "Chat ID is required." }
+        val resolver = context.contentResolver
+        val name = resolver.query(uri, null, null, null, null)?.use { cursor ->
+            val column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+        } ?: "upload"
+        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        val bytes = resolver.openInputStream(uri)?.use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                require(total <= 50 * 1024 * 1024) { "File exceeds Telegram's 50 MB upload limit." }
+                output.write(buffer, 0, read)
+            }
+            output.toByteArray()
+        } ?: throw IllegalStateException("Could not read the selected file.")
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("chat_id", chatId)
+            .addFormDataPart("caption", caption.take(1024))
+            .addFormDataPart("document", name, bytes.toRequestBody(mime.toMediaType()))
+            .build()
+        val request = okhttp3.Request.Builder()
+            .url("https://api.telegram.org/bot$token/sendDocument")
+            .post(body).build()
+        client().newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val json = JSONObject(raw)
+            if (!response.isSuccessful || !json.optBoolean("ok", false)) {
+                throw IllegalStateException(json.optString("description", "Telegram file upload failed."))
+            }
+        }
     }
 
     fun getMe(token: String): TelegramBotIdentity {
@@ -174,7 +234,7 @@ object TelegramBotApi {
             .post(body.toString().toRequestBody(mediaType))
             .build()
         try {
-            httpClient.newCall(request).execute().use { response ->
+            client().newCall(request).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 val json = try { JSONObject(raw) } catch (_: Exception) {
                     throw IllegalStateException("Telegram returned an unreadable response (HTTP ${response.code}).")
