@@ -256,9 +256,11 @@ class TelegramPollingService : Service() {
 
     override fun onDestroy() {
         synchronized(lock) {
+            // Do not overwrite the persisted active-bot list here.
+            // Android may destroy a service while the app is backgrounded;
+            // START_STICKY or the next app launch needs that list to recover.
             workers.values.forEach { stopWorker(it) }
             workers.clear()
-            persistActiveWorkers()
         }
         super.onDestroy()
     }
