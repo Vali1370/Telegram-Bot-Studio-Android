@@ -792,12 +792,11 @@ private fun BotStudioApp() {
                     Icon(Icons.Default.Forum, null); Spacer(Modifier.width(8.dp)); Text(if (en) "Default fallback" else "پاسخ پیش‌فرض")
                 }
                 OutlinedButton(onClick = {
-                    save(blocks + listOf(
-                        FlowBlock(nextId++, "keyboard", if (en) "Glass-style inline menu" else "منوی شیشه‌ای ربات",
-                            """{"inline_keyboard":[[{"text":"🏠 خانه","callback_data":"menu:home"},{"text":"❓ راهنما","callback_data":"menu:help"}],[{"text":"☎️ ارتباط با ما","callback_data":"menu:contact"}]]}"""),
-                        FlowBlock(nextId++, "reply", if (en) "Menu welcome" else "پیام منوی اصلی",
-                            if (en) "Choose an option from the menu below." else "یکی از گزینه‌های منوی زیر را انتخاب کنید.")
-                    ))
+                    val menuBlock = FlowBlock(nextId++, "keyboard", if (en) "Glass-style inline menu" else "منوی شیشه‌ای ربات",
+                        """{"inline_keyboard":[[{"text":"🏠 خانه","callback_data":"menu:home"},{"text":"❓ راهنما","callback_data":"menu:help"}],[{"text":"☎️ ارتباط با ما","callback_data":"menu:contact"}]]}""")
+                    val firstReply = blocks.indexOfFirst { it.kind == "reply" }
+                    val insertAt = if (firstReply >= 0) firstReply else blocks.size
+                    save(blocks.toMutableList().apply { add(insertAt, menuBlock) })
                     showTemplates = false
                 }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.Dashboard, null); Spacer(Modifier.width(8.dp)); Text(if (en) "Glass-style main menu" else "ساخت منوی شیشه‌ای آماده")
