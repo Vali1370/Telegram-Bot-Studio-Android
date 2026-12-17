@@ -115,6 +115,27 @@ private fun loadFlowBlocks(context: android.content.Context, username: String = 
 @Composable
 private fun BotStudioApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var selectedUploadUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var selectedUploadName by remember { mutableStateOf("") }
+    val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        selectedUploadUri = uri
+        selectedUploadName = uri?.let {
+            context.contentResolver.query(it, null, null, null, null)?.use { cursor ->
+                val column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+            }
+        }.orEmpty()
+    }
+    LaunchedEffect(Unit) {
+        val proxyPrefs = context.getSharedPreferences("telegram_proxy", android.content.Context.MODE_PRIVATE)
+        TelegramBotApi.configureProxy(
+            proxyPrefs.getString("type", "HTTP") ?: "HTTP",
+            proxyPrefs.getString("host", "").orEmpty(),
+            proxyPrefs.getInt("port", 0)
+        )
+    }
     var isEnglish by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAdd by remember { mutableStateOf(false) }
@@ -260,7 +281,16 @@ private fun BotStudioApp() {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(selectedBot!!.username, color = Muted, fontSize = 12.sp)
                         OutlinedTextField(chatId, { chatId = it }, label = { Text("Chat ID") }, singleLine = true)
-                        OutlinedTextField(outgoingMessage, { outgoingMessage = it }, label = { Text(if (isEnglish) "Message" else "متن پیام") }, minLines = 2)
+                        OutlinedTextField(outgoingMessage, { outgoingMessage = it }, label = { Text(if (isEnglish) "Message / file caption" else "متن پیام / توضیح فایل") }, minLines = 2)
+                        OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.AttachFile, null); Spacer(Modifier.width(6.dp))
+                            Text(if (selectedUploadUri == null) (if (isEnglish) "Choose a file from phone" else "انتخاب فایل از گوشی") else selectedUploadName.ifBlank { if (isEnglish) "File selected" else "فایل انتخاب شد" })
+                        }
+                        if (selectedUploadUri != null) {
+                            TextButton(onClick = { selectedUploadUri = null; selectedUploadName = "" }) {
+                                Text(if (isEnglish) "Remove selected file" else "حذف فایل انتخاب‌شده")
+                            }
+                        }
                         Text(if (isEnglish) "The user must first start the bot or add it to a group. Obtain the chat ID from an incoming update." else "کاربر باید ابتدا به ربات پیام بدهد یا ربات را به گروه اضافه کند. شناسه گفتگو را از پیام دریافتی ربات به دست آورید.", color = Muted, fontSize = 11.sp)
                         val botChats = recentChats.filter { it.botUsername.equals(selectedBot!!.username, true) }
                         if (botChats.isNotEmpty()) {
@@ -317,7 +347,7 @@ private fun BotStudioApp() {
                     }
                 },
                 confirmButton = {
-                    TextButton(enabled = !sendingMessage && chatId.isNotBlank() && outgoingMessage.isNotBlank(), onClick = {
+                    TextButton(enabled = !sendingMessage && chatId.isNotBlank() && (outgoingMessage.isNotBlank() || selectedUploadUri != null), onClick = {
                         val bot = selectedBot ?: return@TextButton
                         sendingMessage = true
                         sendStatus = null
@@ -325,10 +355,17 @@ private fun BotStudioApp() {
                             try {
                                 val token = BotTokenVault.read(context, bot.username)
                                     ?: throw IllegalStateException("Stored token not found. Remove and add this bot again.")
-                                TelegramBotApi.sendMessage(token, chatId.trim(), outgoingMessage)
+                                val uploadUri = selectedUploadUri
+                                if (uploadUri != null) {
+                                    TelegramBotApi.sendDocument(context, token, chatId.trim(), uploadUri, outgoingMessage)
+                                } else {
+                                    TelegramBotApi.sendMessage(token, chatId.trim(), outgoingMessage)
+                                }
                                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                                     sendingMessage = false
-                                    sendStatus = if (isEnglish) "✓ Message sent." else "✓ پیام با موفقیت ارسال شد."
+                                    selectedUploadUri = null
+                                    selectedUploadName = ""
+                                    sendStatus = if (isEnglish) "✓ Message / file sent." else "✓ پیام / فایل ارسال شد."
                                 }
                             } catch (error: Exception) {
                                 android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -754,6 +791,17 @@ private fun BotStudioApp() {
                 }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.Forum, null); Spacer(Modifier.width(8.dp)); Text(if (en) "Default fallback" else "پاسخ پیش‌فرض")
                 }
+                OutlinedButton(onClick = {
+                    save(blocks + listOf(
+                        FlowBlock(nextId++, "keyboard", if (en) "Glass-style inline menu" else "منوی شیشه‌ای ربات",
+                            """{"inline_keyboard":[[{"text":"🏠 خانه","callback_data":"menu:home"},{"text":"❓ راهنما","callback_data":"menu:help"}],[{"text":"☎️ ارتباط با ما","callback_data":"menu:contact"}]]}"""),
+                        FlowBlock(nextId++, "reply", if (en) "Menu welcome" else "پیام منوی اصلی",
+                            if (en) "Choose an option from the menu below." else "یکی از گزینه‌های منوی زیر را انتخاب کنید.")
+                    ))
+                    showTemplates = false
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Dashboard, null); Spacer(Modifier.width(8.dp)); Text(if (en) "Glass-style main menu" else "ساخت منوی شیشه‌ای آماده")
+                }
             }
         },
         confirmButton = { TextButton(onClick = { showTemplates = false }) { Text(if (en) "Close" else "بستن") } },
@@ -812,9 +860,44 @@ private fun BotStudioApp() {
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var remoteCount by remember { mutableIntStateOf(-1) }
+    val proxyPrefs = remember { context.getSharedPreferences("telegram_proxy", android.content.Context.MODE_PRIVATE) }
+    var proxyEnabled by remember { mutableStateOf(proxyPrefs.getBoolean("enabled", false)) }
+    var proxyType by remember { mutableStateOf(proxyPrefs.getString("type", "HTTP") ?: "HTTP") }
+    var proxyHost by remember { mutableStateOf(proxyPrefs.getString("host", "").orEmpty()) }
+    var proxyPort by remember { mutableStateOf(proxyPrefs.getInt("port", 0).takeIf { it > 0 }?.toString().orEmpty()) }
+    var proxyStatus by remember { mutableStateOf<String?>(null) }
     Text(if (en) "Settings" else "تنظیمات", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     InfoCard(if (en) "Language" else "زبان", if (en) "Persian / English — use the switch in the top bar." else "فارسی / انگلیسی — از کلید تغییر زبان بالای صفحه استفاده کنید.")
     Spacer(Modifier.height(8.dp))
+    Text(if (en) "Telegram proxy" else "پروکسی تلگرام", color = Color.White, fontWeight = FontWeight.Bold)
+    Text(if (en) "Optional HTTP or SOCKS proxy for Telegram Bot API traffic. It does not change your phone's system proxy." else "پروکسی اختیاری HTTP یا SOCKS برای ارتباط برنامه با API تلگرام؛ تنظیمات پراکسی کل گوشی را تغییر نمی‌دهد.", color = Muted, fontSize = 11.sp)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (en) "Enable proxy" else "فعال‌سازی پروکسی", color = Color.White, modifier = Modifier.weight(1f))
+        Switch(checked = proxyEnabled, onCheckedChange = { proxyEnabled = it; proxyStatus = null })
+    }
+    if (proxyEnabled) {
+        OutlinedTextField(proxyType, { proxyType = it.uppercase().filter { ch -> ch.isLetter() }.take(5) },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (en) "Type: HTTP or SOCKS" else "نوع: HTTP یا SOCKS") })
+        OutlinedTextField(proxyHost, { proxyHost = it; proxyStatus = null },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (en) "Proxy host / IP" else "میزبان / IP پروکسی") })
+        OutlinedTextField(proxyPort, { proxyPort = it.filter(Char::isDigit).take(5); proxyStatus = null },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (en) "Port" else "پورت") })
+    }
+    Button(onClick = {
+        try {
+            val host = if (proxyEnabled) proxyHost.trim() else ""
+            val port = if (host.isBlank()) 0 else proxyPort.toIntOrNull() ?: throw IllegalArgumentException("Invalid proxy port.")
+            require(host.isBlank() || (proxyType in setOf("HTTP", "SOCKS") && port in 1..65535)) { "Enter a valid HTTP/SOCKS host and port." }
+            proxyPrefs.edit().putBoolean("enabled", proxyEnabled).putString("type", proxyType)
+                .putString("host", host).putInt("port", port).apply()
+            TelegramBotApi.configureProxy(proxyType, host, port)
+            proxyStatus = if (en) "Proxy settings saved." else "تنظیمات پروکسی ذخیره شد."
+        } catch (error: Exception) {
+            proxyStatus = error.message ?: (if (en) "Invalid proxy settings." else "تنظیمات پروکسی نامعتبر است.")
+        }
+    }, modifier = Modifier.fillMaxWidth()) { Text(if (en) "Save proxy settings" else "ذخیره تنظیمات پروکسی") }
+    proxyStatus?.let { Text(it, color = if (it.contains("saved") || it.contains("ذخیره")) Color(0xFF81C784) else Color(0xFFFF8A80), fontSize = 12.sp) }
+    Spacer(Modifier.height(12.dp))
     Text(if (en) "Cloud server connection" else "اتصال به سرور ابری", color = Color.White, fontWeight = FontWeight.Bold)
     OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it; status = null },
         modifier = Modifier.fillMaxWidth(), singleLine = true,
