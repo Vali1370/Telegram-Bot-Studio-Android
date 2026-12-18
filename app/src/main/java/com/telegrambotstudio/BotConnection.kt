@@ -192,7 +192,7 @@ object TelegramBotApi {
     }
 
     /** Sends a persisted workflow attachment from app-private storage. */
-    fun sendLocalFile(token: String, chatId: String, path: String, caption: String = "") {
+    fun sendLocalFile(token: String, chatId: String, path: String, caption: String = "", replyMarkupJson: String? = null) {
         require(chatId.isNotBlank()) { "Chat ID is required." }
         val file = java.io.File(path)
         require(file.isFile && file.canRead()) { "Workflow attachment is missing. Re-select it in the workflow editor." }
@@ -214,6 +214,7 @@ object TelegramBotApi {
         val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
             .addFormDataPart("chat_id", chatId)
             .addFormDataPart("caption", caption.take(1024))
+            .apply { if (!replyMarkupJson.isNullOrBlank()) addFormDataPart("reply_markup", replyMarkupJson) }
             .addFormDataPart(field, file.name, file.asRequestBody(mime.toMediaType()))
             .build()
         val request = okhttp3.Request.Builder()
