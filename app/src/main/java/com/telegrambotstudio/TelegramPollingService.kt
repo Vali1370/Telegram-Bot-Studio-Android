@@ -142,14 +142,11 @@ class TelegramPollingService : Service() {
                         )
                         if (flow.success) {
                             flow.replies.forEachIndexed { index, reply ->
-                                if (reply.isNotBlank() && !botWorker.stopped) {
+                                val attachment = flow.replyAttachments.getOrNull(index)
+                                if ((reply.isNotBlank() || !attachment.isNullOrBlank()) && !botWorker.stopped) {
                                     val markup = flow.replyMarkups.getOrNull(index)
-                                    val attachment = flow.replyAttachments.getOrNull(index)
                                     if (!attachment.isNullOrBlank()) {
-                                        TelegramBotApi.sendLocalFile(token, update.chatId, attachment, reply)
-                                        if (!markup.isNullOrBlank()) {
-                                            TelegramBotApi.sendMessage(token, update.chatId, " ", markup)
-                                        }
+                                        TelegramBotApi.sendLocalFile(token, update.chatId, attachment, reply, markup)
                                     } else {
                                         TelegramBotApi.sendMessage(token, update.chatId, reply, markup)
                                     }
