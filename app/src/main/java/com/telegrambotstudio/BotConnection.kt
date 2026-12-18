@@ -135,14 +135,15 @@ object TelegramBotApi {
             httpClient ?: buildClient().also { httpClient = it }
         }
 
-    fun sendDocument(context: Context, token: String, chatId: String, uri: android.net.Uri, caption: String = "") {
+    /** Sends a selected phone file using Telegram's native photo/video methods when supported. */
+    fun sendMedia(context: Context, token: String, chatId: String, uri: android.net.Uri, caption: String = "") {
         require(chatId.isNotBlank()) { "Chat ID is required." }
         val resolver = context.contentResolver
         val name = resolver.query(uri, null, null, null, null)?.use { cursor ->
             val column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
             if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
         } ?: "upload"
-        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        val mime = (resolver.getType(uri) ?: "application/octet-stream").lowercase()
         val bytes = resolver.openInputStream(uri)?.use { input ->
             val output = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(8192)
@@ -156,22 +157,42 @@ object TelegramBotApi {
             }
             output.toByteArray()
         } ?: throw IllegalStateException("Could not read the selected file.")
+        // Telegram sendPhoto has a smaller upload limit; larger images are sent as documents.
+        val method: String
+        val field: String
+        when {
+            mime == "image/jpeg" && bytes.size <= 10 * 1024 * 1024 -> {
+                method = "sendPhoto"; field = "photo"
+            }
+            mime == "video/mp4" -> {
+                method = "sendVideo"; field = "video"
+            }
+            else -> {
+                method = "sendDocument"; field = "document"
+            }
+        }
         val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
             .addFormDataPart("chat_id", chatId)
             .addFormDataPart("caption", caption.take(1024))
-            .addFormDataPart("document", name, bytes.toRequestBody(mime.toMediaType()))
+            .addFormDataPart(field, name, bytes.toRequestBody(mime.toMediaType()))
             .build()
         val request = okhttp3.Request.Builder()
-            .url("https://api.telegram.org/bot$token/sendDocument")
+            .url("https://api.telegram.org/bot$token/$method")
             .post(body).build()
         client().newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
-            val json = JSONObject(raw)
+            val json = try { JSONObject(raw) } catch (_: Exception) {
+                throw IllegalStateException("Telegram returned an unreadable upload response (HTTP ${response.code}).")
+            }
             if (!response.isSuccessful || !json.optBoolean("ok", false)) {
-                throw IllegalStateException(json.optString("description", "Telegram file upload failed."))
+                throw IllegalStateException(json.optString("description", "Telegram media upload failed."))
             }
         }
     }
+
+    /** Backward-compatible alias for document upload callers. */
+    fun sendDocument(context: Context, token: String, chatId: String, uri: android.net.Uri, caption: String = "") =
+        sendMedia(context, token, chatId, uri, caption)
 
     fun getMe(token: String): TelegramBotIdentity {
         val result = request(token, "getMe", JSONObject())
