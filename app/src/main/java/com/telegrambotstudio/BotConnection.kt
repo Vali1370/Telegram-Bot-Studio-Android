@@ -190,6 +190,45 @@ object TelegramBotApi {
         }
     }
 
+    /** Sends a persisted workflow attachment from app-private storage. */
+    fun sendLocalFile(token: String, chatId: String, path: String, caption: String = "") {
+        require(chatId.isNotBlank()) { "Chat ID is required." }
+        val file = java.io.File(path)
+        require(file.isFile && file.canRead()) { "Workflow attachment is missing. Re-select it in the workflow editor." }
+        require(file.length() in 1..(50L * 1024L * 1024L)) { "Workflow attachment must be between 1 byte and 50 MB." }
+        val mime = java.net.URLConnection.guessContentTypeFromName(file.name) ?: "application/octet-stream"
+        val method: String
+        val field: String
+        when {
+            mime.startsWith("image/") && mime == "image/jpeg" && file.length() <= 10L * 1024L * 1024L -> {
+                method = "sendPhoto"; field = "photo"
+            }
+            mime == "video/mp4" -> {
+                method = "sendVideo"; field = "video"
+            }
+            else -> {
+                method = "sendDocument"; field = "document"
+            }
+        }
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("chat_id", chatId)
+            .addFormDataPart("caption", caption.take(1024))
+            .addFormDataPart(field, file.name, file.asRequestBody(mime.toMediaType()))
+            .build()
+        val request = okhttp3.Request.Builder()
+            .url("https://api.telegram.org/bot$token/$method")
+            .post(body).build()
+        client().newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val json = try { JSONObject(raw) } catch (_: Exception) {
+                throw IllegalStateException("Telegram returned an unreadable attachment response (HTTP ${response.code}).")
+            }
+            if (!response.isSuccessful || !json.optBoolean("ok", false)) {
+                throw IllegalStateException(json.optString("description", "Telegram workflow attachment failed."))
+            }
+        }
+    }
+
     /** Backward-compatible alias for document upload callers. */
     fun sendDocument(context: Context, token: String, chatId: String, uri: android.net.Uri, caption: String = "") =
         sendMedia(context, token, chatId, uri, caption)
