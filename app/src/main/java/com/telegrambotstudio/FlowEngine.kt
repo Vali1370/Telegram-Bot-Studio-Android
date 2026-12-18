@@ -68,7 +68,7 @@ object FlowEngine {
                 return@forEachIndexed
             }
             when (block.kind) {
-                "reply" -> if (block.detail.isBlank()) problems += "Reply block '${block.title}' cannot be empty."
+                "reply" -> if (block.detail.isBlank() && block.attachmentPath.isBlank()) problems += "Reply block '${block.title}' needs text or an attachment."
                 "keyboard" -> try {
                     val markup = org.json.JSONObject(block.detail)
                     val replyRows = markup.optJSONArray("keyboard")
