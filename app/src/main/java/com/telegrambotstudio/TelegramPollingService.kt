@@ -144,7 +144,15 @@ class TelegramPollingService : Service() {
                             flow.replies.forEachIndexed { index, reply ->
                                 if (reply.isNotBlank() && !botWorker.stopped) {
                                     val markup = flow.replyMarkups.getOrNull(index)
-                                    TelegramBotApi.sendMessage(token, update.chatId, reply, markup)
+                                    val attachment = flow.replyAttachments.getOrNull(index)
+                                    if (!attachment.isNullOrBlank()) {
+                                        TelegramBotApi.sendLocalFile(token, update.chatId, attachment, reply)
+                                        if (!markup.isNullOrBlank()) {
+                                            TelegramBotApi.sendMessage(token, update.chatId, " ", markup)
+                                        }
+                                    } else {
+                                        TelegramBotApi.sendMessage(token, update.chatId, reply, markup)
+                                    }
                                 }
                             }
                         } else if (!botWorker.stopped) {
@@ -209,7 +217,7 @@ class TelegramPollingService : Service() {
         val array = JSONArray(raw)
         (0 until array.length()).map { index ->
             val item = array.getJSONObject(index)
-            FlowBlock(item.getLong("id"), item.getString("kind"), item.getString("title"), item.getString("detail"))
+            FlowBlock(item.getLong("id"), item.getString("kind"), item.getString("title"), item.getString("detail"), item.optString("attachmentPath", ""))
         }
     } catch (_: Exception) { emptyList() }
 
