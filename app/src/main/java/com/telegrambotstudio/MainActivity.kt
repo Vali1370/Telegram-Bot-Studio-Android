@@ -130,10 +130,11 @@ private fun BotStudioApp() {
     }
     LaunchedEffect(Unit) {
         val proxyPrefs = context.getSharedPreferences("telegram_proxy", android.content.Context.MODE_PRIVATE)
+        val proxyEnabled = proxyPrefs.getBoolean("enabled", false)
         TelegramBotApi.configureProxy(
             proxyPrefs.getString("type", "HTTP") ?: "HTTP",
-            proxyPrefs.getString("host", "").orEmpty(),
-            proxyPrefs.getInt("port", 0)
+            if (proxyEnabled) proxyPrefs.getString("host", "").orEmpty() else "",
+            if (proxyEnabled) proxyPrefs.getInt("port", 0) else 0
         )
     }
     var isEnglish by remember { mutableStateOf(false) }
@@ -792,11 +793,26 @@ private fun BotStudioApp() {
                     Icon(Icons.Default.Forum, null); Spacer(Modifier.width(8.dp)); Text(if (en) "Default fallback" else "پاسخ پیش‌فرض")
                 }
                 OutlinedButton(onClick = {
-                    val menuBlock = FlowBlock(nextId++, "keyboard", if (en) "Glass-style inline menu" else "منوی شیشه‌ای ربات",
-                        """{"inline_keyboard":[[{"text":"🏠 خانه","callback_data":"menu:home"},{"text":"❓ راهنما","callback_data":"menu:help"}],[{"text":"☎️ ارتباط با ما","callback_data":"menu:contact"}]]}""")
-                    val firstReply = blocks.indexOfFirst { it.kind == "reply" }
-                    val insertAt = if (firstReply >= 0) firstReply else blocks.size
-                    save(blocks.toMutableList().apply { add(insertAt, menuBlock) })
+                    val menuMarkup = """{"inline_keyboard":[[{"text":"🏠 خانه","callback_data":"menu:home"},{"text":"❓ راهنما","callback_data":"menu:help"}],[{"text":"☎️ ارتباط با ما","callback_data":"menu:contact"}]]}"""
+                    val menuBlocks = listOf(
+                        FlowBlock(nextId++, "keyboard", if (en) "Glass menu" else "منوی شیشه‌ای",
+                            menuMarkup),
+                        FlowBlock(nextId++, "reply", if (en) "Menu welcome" else "خوشامد منوی اصلی",
+                            if (en) "Welcome! Choose an option below." else "خوش آمدید! یکی از گزینه‌های منو را انتخاب کنید."),
+                        FlowBlock(nextId++, "condition", "Menu: home", "message:equals:menu:home"),
+                        FlowBlock(nextId++, "keyboard", if (en) "Keep menu visible" else "نمایش دوباره منو", menuMarkup),
+                        FlowBlock(nextId++, "reply", if (en) "Home response" else "پاسخ خانه",
+                            if (en) "You are on the home page." else "شما در صفحه اصلی هستید."),
+                        FlowBlock(nextId++, "condition", "Menu: help", "message:equals:menu:help"),
+                        FlowBlock(nextId++, "keyboard", if (en) "Keep menu visible" else "نمایش دوباره منو", menuMarkup),
+                        FlowBlock(nextId++, "reply", if (en) "Help response" else "پاسخ راهنما",
+                            if (en) "Send your question and we will help." else "سوال خود را ارسال کنید تا راهنمایی‌تان کنیم."),
+                        FlowBlock(nextId++, "condition", "Menu: contact", "message:equals:menu:contact"),
+                        FlowBlock(nextId++, "keyboard", if (en) "Keep menu visible" else "نمایش دوباره منو", menuMarkup),
+                        FlowBlock(nextId++, "reply", if (en) "Contact response" else "پاسخ ارتباط",
+                            if (en) "Please describe how we can contact you." else "لطفاً توضیح دهید از چه طریقی می‌خواهید با ما ارتباط بگیرید.")
+                    )
+                    save(blocks + menuBlocks)
                     showTemplates = false
                 }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.Dashboard, null); Spacer(Modifier.width(8.dp)); Text(if (en) "Glass-style main menu" else "ساخت منوی شیشه‌ای آماده")
