@@ -7,6 +7,7 @@ import android.util.Base64
 import org.json.JSONObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
