@@ -285,7 +285,7 @@ private fun BotStudioApp() {
                         OutlinedTextField(outgoingMessage, { outgoingMessage = it }, label = { Text(if (isEnglish) "Message / file caption" else "متن پیام / توضیح فایل") }, minLines = 2)
                         OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Default.AttachFile, null); Spacer(Modifier.width(6.dp))
-                            Text(if (selectedUploadUri == null) (if (isEnglish) "Choose a file from phone" else "انتخاب فایل از گوشی") else selectedUploadName.ifBlank { if (isEnglish) "File selected" else "فایل انتخاب شد" })
+                            Text(if (selectedUploadUri == null) (if (isEnglish) "Choose photo, video or file" else "انتخاب عکس، ویدئو یا فایل") else selectedUploadName.ifBlank { if (isEnglish) "File selected" else "فایل انتخاب شد" })
                         }
                         if (selectedUploadUri != null) {
                             TextButton(onClick = { selectedUploadUri = null; selectedUploadName = "" }) {
@@ -358,7 +358,7 @@ private fun BotStudioApp() {
                                     ?: throw IllegalStateException("Stored token not found. Remove and add this bot again.")
                                 val uploadUri = selectedUploadUri
                                 if (uploadUri != null) {
-                                    TelegramBotApi.sendDocument(context, token, chatId.trim(), uploadUri, outgoingMessage)
+                                    TelegramBotApi.sendMedia(context, token, chatId.trim(), uploadUri, outgoingMessage)
                                 } else {
                                     TelegramBotApi.sendMessage(token, chatId.trim(), outgoingMessage)
                                 }
