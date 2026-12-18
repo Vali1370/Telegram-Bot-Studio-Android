@@ -115,18 +115,19 @@ private fun loadFlowBlocks(context: android.content.Context, username: String = 
 @Composable
 private fun BotStudioApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var selectedUploadUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    var selectedUploadName by remember { mutableStateOf("") }
+    var selectedUploadUris by remember { mutableStateOf<List<android.net.Uri>>(emptyList()) }
+    var selectedUploadNames by remember { mutableStateOf<List<String>>(emptyList()) }
     val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        selectedUploadUri = uri
-        selectedUploadName = uri?.let {
-            context.contentResolver.query(it, null, null, null, null)?.use { cursor ->
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        val chosen = uris.take(10)
+        selectedUploadUris = chosen
+        selectedUploadNames = chosen.map { uri ->
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                 val column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                 if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
-            }
-        }.orEmpty()
+            } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+        }
     }
     LaunchedEffect(Unit) {
         val proxyPrefs = context.getSharedPreferences("telegram_proxy", android.content.Context.MODE_PRIVATE)
@@ -285,11 +286,14 @@ private fun BotStudioApp() {
                         OutlinedTextField(outgoingMessage, { outgoingMessage = it }, label = { Text(if (isEnglish) "Message / file caption" else "متن پیام / توضیح فایل") }, minLines = 2)
                         OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Default.AttachFile, null); Spacer(Modifier.width(6.dp))
-                            Text(if (selectedUploadUri == null) (if (isEnglish) "Choose photo, video or file" else "انتخاب عکس، ویدئو یا فایل") else selectedUploadName.ifBlank { if (isEnglish) "File selected" else "فایل انتخاب شد" })
+                            Text(if (selectedUploadUris.isEmpty()) (if (isEnglish) "Choose photos, videos or files (up to 10)" else "انتخاب عکس، ویدئو یا فایل (حداکثر ۱۰ مورد)") else if (isEnglish) "${selectedUploadUris.size} files selected" else "${selectedUploadUris.size} فایل انتخاب شده")
                         }
-                        if (selectedUploadUri != null) {
-                            TextButton(onClick = { selectedUploadUri = null; selectedUploadName = "" }) {
-                                Text(if (isEnglish) "Remove selected file" else "حذف فایل انتخاب‌شده")
+                        if (selectedUploadUris.isNotEmpty()) {
+                            Text(selectedUploadNames.take(3).joinToString("، ") +
+                                if (selectedUploadNames.size > 3) " و ${selectedUploadNames.size - 3} فایل دیگر" else "",
+                                color = Muted, fontSize = 11.sp, maxLines = 2)
+                            TextButton(onClick = { selectedUploadUris = emptyList(); selectedUploadNames = emptyList() }) {
+                                Text(if (isEnglish) "Clear selected files" else "پاک کردن فایل‌های انتخاب‌شده")
                             }
                         }
                         Text(if (isEnglish) "The user must first start the bot or add it to a group. Obtain the chat ID from an incoming update." else "کاربر باید ابتدا به ربات پیام بدهد یا ربات را به گروه اضافه کند. شناسه گفتگو را از پیام دریافتی ربات به دست آورید.", color = Muted, fontSize = 11.sp)
@@ -348,7 +352,7 @@ private fun BotStudioApp() {
                     }
                 },
                 confirmButton = {
-                    TextButton(enabled = !sendingMessage && chatId.isNotBlank() && (outgoingMessage.isNotBlank() || selectedUploadUri != null), onClick = {
+                    TextButton(enabled = !sendingMessage && chatId.isNotBlank() && (outgoingMessage.isNotBlank() || selectedUploadUris.isNotEmpty()), onClick = {
                         val bot = selectedBot ?: return@TextButton
                         sendingMessage = true
                         sendStatus = null
@@ -356,17 +360,36 @@ private fun BotStudioApp() {
                             try {
                                 val token = BotTokenVault.read(context, bot.username)
                                     ?: throw IllegalStateException("Stored token not found. Remove and add this bot again.")
-                                val uploadUri = selectedUploadUri
-                                if (uploadUri != null) {
-                                    TelegramBotApi.sendMedia(context, token, chatId.trim(), uploadUri, outgoingMessage)
+                                val uploads = selectedUploadUris
+                                if (uploads.isNotEmpty()) {
+                                    var sent = 0
+                                    val failures = mutableListOf<String>()
+                                    uploads.forEachIndexed { index, uri ->
+                                        try {
+                                            TelegramBotApi.sendMedia(context, token, chatId.trim(), uri,
+                                                if (index == 0) outgoingMessage else "")
+                                            sent++
+                                        } catch (error: Exception) {
+                                            failures += "${selectedUploadNames.getOrNull(index) ?: "file"}: ${error.message ?: "failed"}"
+                                        }
+                                    }
+                                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                        sendingMessage = false
+                                        if (failures.isEmpty()) {
+                                            selectedUploadUris = emptyList()
+                                            selectedUploadNames = emptyList()
+                                            sendStatus = if (isEnglish) "✓ All $sent files sent." else "✓ هر $sent فایل ارسال شد."
+                                        } else {
+                                            sendStatus = (if (isEnglish) "Sent $sent of ${uploads.size}. Failed: " else "$sent از ${uploads.size} فایل ارسال شد. ناموفق: ") +
+                                                failures.take(3).joinToString(" | ")
+                                        }
+                                    }
                                 } else {
                                     TelegramBotApi.sendMessage(token, chatId.trim(), outgoingMessage)
-                                }
-                                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                    sendingMessage = false
-                                    selectedUploadUri = null
-                                    selectedUploadName = ""
-                                    sendStatus = if (isEnglish) "✓ Message / file sent." else "✓ پیام / فایل ارسال شد."
+                                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                        sendingMessage = false
+                                        sendStatus = if (isEnglish) "✓ Message sent." else "✓ پیام ارسال شد."
+                                    }
                                 }
                             } catch (error: Exception) {
                                 android.os.Handler(android.os.Looper.getMainLooper()).post {
