@@ -1,7 +1,7 @@
 package com.telegrambotstudio
 
 /** Deterministic local interpreter for visual workflow previews and on-device polling. */
-data class FlowBlock(val id: Long, val kind: String, val title: String, val detail: String)
+data class FlowBlock(val id: Long, val kind: String, val title: String, val detail: String, val attachmentPath: String = "")
 
 data class FlowExecutionResult(
     val success: Boolean,
@@ -9,7 +9,8 @@ data class FlowExecutionResult(
     val trace: List<String>,
     val error: String? = null,
     val userState: Map<String, String> = emptyMap(),
-    val replyMarkups: List<String?> = emptyList()
+    val replyMarkups: List<String?> = emptyList(),
+    val replyAttachments: List<String?> = emptyList()
 ) {
     val reply: String? get() = replies.lastOrNull()
 }
@@ -154,6 +155,7 @@ object FlowEngine {
         fun templateValues() = linkedMapOf("message" to incomingMessage, "username" to username).apply { putAll(variables); putAll(state) }
         val replies = mutableListOf<String>()
         val replyMarkups = mutableListOf<String?>()
+        val replyAttachments = mutableListOf<String?>()
         var pendingMarkup: String? = null
         val pendingRules = mutableListOf<Rule>()
         var lastConditionMatched: Boolean? = null
@@ -263,6 +265,7 @@ object FlowEngine {
                         values.forEach { (key, value) -> rendered = rendered.replace("{$key}", value) }
                         replies += rendered
                         replyMarkups += pendingMarkup
+                        replyAttachments += block.attachmentPath.takeIf { it.isNotBlank() }
                         pendingMarkup = null
                     }
                     pendingRules.clear()
@@ -271,6 +274,6 @@ object FlowEngine {
         }
         if (pendingRules.isNotEmpty()) trace += "Warning: condition block(s) at the end have no following reply."
         trace += "Workflow produced ${replies.size} reply message(s)."
-        return FlowExecutionResult(true, replies, trace, userState = state.toMap(), replyMarkups = replyMarkups)
+        return FlowExecutionResult(true, replies, trace, userState = state.toMap(), replyMarkups = replyMarkups, replyAttachments = replyAttachments)
     }
 }
