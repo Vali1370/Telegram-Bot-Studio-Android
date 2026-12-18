@@ -108,7 +108,7 @@ private fun loadFlowBlocks(context: android.content.Context, username: String = 
     val array = org.json.JSONArray(raw)
     (0 until array.length()).map { i ->
         val item = array.getJSONObject(i)
-        FlowBlock(item.getLong("id"), item.getString("kind"), item.getString("title"), item.getString("detail"))
+        FlowBlock(item.getLong("id"), item.getString("kind"), item.getString("title"), item.getString("detail"), item.optString("attachmentPath", ""))
     }
 } catch (_: Exception) { emptyList() }
 
@@ -539,7 +539,7 @@ private fun BotStudioApp() {
     fun encode(blocks: List<FlowBlock>): String {
         val array = org.json.JSONArray()
         blocks.forEach { b ->
-            array.put(org.json.JSONObject().put("id", b.id).put("kind", b.kind).put("title", b.title).put("detail", b.detail))
+            array.put(org.json.JSONObject().put("id", b.id).put("kind", b.kind).put("title", b.title).put("detail", b.detail).put("attachmentPath", b.attachmentPath))
         }
         return array.toString()
     }
@@ -862,6 +862,40 @@ private fun BotStudioApp() {
     editing?.let { current ->
         var title by remember(current.id) { mutableStateOf(current.title) }
         var detail by remember(current.id) { mutableStateOf(current.detail) }
+        var attachmentPath by remember(current.id) { mutableStateOf(current.attachmentPath) }
+        var attachmentError by remember(current.id) { mutableStateOf<String?>(null) }
+        val attachmentPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                try {
+                    val directory = java.io.File(context.filesDir, "workflow_media").apply { mkdirs() }
+                    val originalName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        val column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+                    } ?: "attachment"
+                    val extension = originalName.substringAfterLast('.', "").takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) }?.let { ".$it" } ?: ".bin"
+                    val destination = java.io.File.createTempFile("workflow_media_", extension, directory)
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        destination.outputStream().use { output ->
+                            val buffer = ByteArray(8192)
+                            var total = 0L
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                require(total <= 50L * 1024L * 1024L) { "File exceeds 50 MB." }
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                    } ?: throw IllegalStateException("Cannot read selected file.")
+                    attachmentPath = destination.absolutePath
+                    attachmentError = null
+                } catch (error: Exception) {
+                    attachmentError = error.message ?: "Could not copy attachment."
+                }
+            }
+        }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text(if (en) "Edit block" else "ویرایش بلوک") },
@@ -879,11 +913,28 @@ private fun BotStudioApp() {
                         label = { Text(if (current.kind == "keyboard") "Telegram reply_markup JSON" else if (en) "Description / message" else "توضیح / متن پیام") },
                         minLines = if (current.kind == "keyboard") 5 else 2
                     )
+                    if (current.kind == "reply") {
+                        OutlinedButton(onClick = { attachmentPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.AttachFile, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (attachmentPath.isBlank()) (if (en) "Attach image, video or file" else "پیوست عکس، ویدئو یا فایل") else (if (en) "Replace attached file" else "جایگزینی فایل پیوست"))
+                        }
+                        if (attachmentPath.isNotBlank()) {
+                            Text(if (en) "Attached: " + java.io.File(attachmentPath).name else "پیوست: " + java.io.File(attachmentPath).name,
+                                color = Muted, fontSize = 11.sp, maxLines = 2)
+                            TextButton(onClick = { attachmentPath = ""; attachmentError = null }) {
+                                Text(if (en) "Remove attachment" else "حذف پیوست")
+                            }
+                        }
+                        attachmentError?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 11.sp) }
+                        Text(if (en) "The file is copied into app-private storage and sent automatically with this reply." else "فایل در حافظه خصوصی برنامه کپی می‌شود و همراه این پاسخ به‌صورت خودکار ارسال می‌شود.",
+                            color = Muted, fontSize = 10.sp)
+                    }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    save(blocks.map { if (it.id == current.id) it.copy(title = title, detail = detail) else it })
+                    save(blocks.map { if (it.id == current.id) it.copy(title = title, detail = detail, attachmentPath = attachmentPath) else it })
                     editing = null
                 }) { Text(if (en) "Save" else "ذخیره") }
             },
