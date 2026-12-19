@@ -8,6 +8,18 @@ import org.junit.Test
 
 class FlowEngineTest {
     @Test
+    fun telegramWebhookConflictDetectionMatchesActualBotApiErrors() {
+        assertTrue(isTelegramPollingConflict(
+            "Conflict: can't use getUpdates method while webhook is active; use deleteWebhook to delete the webhook first"
+        ))
+        assertTrue(isTelegramPollingConflict(
+            "Conflict: terminated by other getUpdates request; make sure that only one bot instance is running"
+        ))
+        assertFalse(isTelegramPollingConflict("Unauthorized"))
+        assertFalse(isTelegramPollingConflict("Bad Request: chat not found"))
+    }
+
+    @Test
     fun validationRejectsUnknownBlocksDuplicateIdsAndMissingTrigger() {
         val errors = FlowEngine.validate(listOf(
             FlowBlock(1, "reply", "First", "Hello"),
