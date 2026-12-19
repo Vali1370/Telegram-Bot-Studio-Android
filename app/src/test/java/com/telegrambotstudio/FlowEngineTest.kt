@@ -323,6 +323,20 @@ class FlowEngineTest {
     }
 
     @Test
+    fun inlineKeyboardCallbackDataRoutesToMatchingWorkflowReply() {
+        val blocks = listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "condition", "Help callback", "message:equals:menu:help"),
+            FlowBlock(3, "reply", "Help response", "Here is the help menu")
+        )
+
+        val result = FlowEngine.execute("menu:help", "alex", blocks)
+
+        assertTrue(result.success)
+        assertEquals(listOf("Here is the help menu"), result.replies)
+    }
+
+    @Test
     fun inlineKeyboardMarkupIsValidatedAndAttached() {
         val markup = """{"inline_keyboard":[[{"text":"Buy","callback_data":"buy"},{"text":"Help","callback_data":"help"}]]}"""
         val result = FlowEngine.execute("hello", "alex", listOf(
