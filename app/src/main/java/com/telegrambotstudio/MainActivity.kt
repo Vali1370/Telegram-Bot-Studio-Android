@@ -867,6 +867,9 @@ private fun BotStudioApp() {
         var showMediaLibrary by remember(current.id) { mutableStateOf(false) }
         var libraryFiles by remember(current.id) { mutableStateOf<List<java.io.File>>(emptyList()) }
         var libraryStatus by remember(current.id) { mutableStateOf<String?>(null) }
+        var librarySearch by remember(current.id) { mutableStateOf("") }
+        var libraryCategory by remember(current.id) { mutableStateOf("all") }
+        var previewFile by remember(current.id) { mutableStateOf<java.io.File?>(null) }
         val botFolder = selectedBotUsername.removePrefix("@").lowercase()
             .replace(Regex("[^a-z0-9_-]"), "_").ifBlank { "general" }
         val libraryDirectory = java.io.File(java.io.File(context.filesDir, "workflow_media"), botFolder)
@@ -949,6 +952,58 @@ private fun BotStudioApp() {
                 }
             }
         }
+        val previewBitmap = remember(previewFile?.absolutePath) {
+            previewFile?.let { file ->
+                try {
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+                    var sample = 1
+                    while (bounds.outWidth / sample > 1200 || bounds.outHeight / sample > 1200) sample *= 2
+                    android.graphics.BitmapFactory.decodeFile(file.absolutePath,
+                        android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                } catch (_: Exception) { null }
+            }
+        }
+        previewFile?.let { file ->
+            val extension = file.extension.lowercase()
+            val isImage = extension in setOf("jpg", "jpeg", "png", "webp", "bmp")
+            val isVideo = extension in setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp")
+            AlertDialog(
+                onDismissRequest = { previewFile = null },
+                title = { Text(if (en) "Media preview" else "پیش‌نمایش رسانه") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (isImage && previewBitmap != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = previewBitmap.asImageBitmap(),
+                                contentDescription = file.name,
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)
+                            )
+                        } else {
+                            Icon(if (isVideo) Icons.Default.VideoLibrary else Icons.Default.InsertDriveFile,
+                                contentDescription = null, tint = Accent, modifier = Modifier.size(56.dp).align(Alignment.CenterHorizontally))
+                            Text(if (isVideo) (if (en) "Video file" else "فایل ویدئویی") else (if (en) "Document or other file" else "سند یا فایل دیگر"),
+                                color = Color.White, modifier = Modifier.align(Alignment.CenterHorizontally))
+                        }
+                        Text(file.name.substringAfter('_', file.name), color = Color.White, fontSize = 12.sp)
+                        Text(String.format(java.util.Locale.US, "%.2f MB · %s",
+                            file.length() / 1048576.0, file.extension.uppercase().ifBlank { "FILE" }),
+                            color = Muted, fontSize = 11.sp)
+                        if (isImage && previewBitmap == null) {
+                            Text(if (en) "This image format could not be previewed." else "پیش‌نمایش این قالب تصویر در دسترس نیست.",
+                                color = Muted, fontSize = 11.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { attachmentPath = file.absolutePath; attachmentError = null; previewFile = null; showMediaLibrary = false }) {
+                        Text(if (en) "Use this file" else "استفاده از این فایل")
+                    }
+                },
+                dismissButton = { TextButton(onClick = { previewFile = null }) { Text(if (en) "Close" else "بستن") } },
+                containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White
+            )
+        }
         if (showMediaLibrary) AlertDialog(
             onDismissRequest = { showMediaLibrary = false },
             title = { Text(if (en) "Media library · " + botFolder else "کتابخانه رسانه · " + botFolder) },
@@ -964,15 +1019,51 @@ private fun BotStudioApp() {
                     libraryStatus?.let { Text(it, color = Muted, fontSize = 11.sp) }
                     if (libraryFiles.isEmpty()) {
                         Text(if (en) "Your media library is empty." else "کتابخانه رسانه خالی است.", color = Muted, fontSize = 12.sp)
+                    } else {
+                        OutlinedTextField(
+                            value = librarySearch, onValueChange = { librarySearch = it },
+                            modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            leadingIcon = { Icon(Icons.Default.Search, null) },
+                            label = { Text(if (en) "Search files" else "جستجوی فایل‌ها") }
+                        )
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("all" to (if (en) "All" else "همه"),
+                                "images" to (if (en) "Images" else "تصاویر"),
+                                "videos" to (if (en) "Videos" else "ویدئوها"),
+                                "documents" to (if (en) "Documents" else "اسناد")).forEach { (key, label) ->
+                                FilterChip(selected = libraryCategory == key, onClick = { libraryCategory = key },
+                                    label = { Text(label, fontSize = 10.sp) })
+                            }
+                        }
                     }
-                    libraryFiles.forEach { file ->
+                    val visibleLibraryFiles = libraryFiles.filter { file ->
+                        val extension = file.extension.lowercase()
+                        val image = extension in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
+                        val video = extension in setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp")
+                        val categoryMatches = when (libraryCategory) {
+                            "images" -> image
+                            "videos" -> video
+                            "documents" -> !image && !video
+                            else -> true
+                        }
+                        categoryMatches && file.name.contains(librarySearch.trim(), ignoreCase = true)
+                    }
+                    if (libraryFiles.isNotEmpty() && visibleLibraryFiles.isEmpty()) {
+                        Text(if (en) "No files match this filter." else "فایلی با این فیلتر پیدا نشد.", color = Muted, fontSize = 12.sp)
+                    }
+                    visibleLibraryFiles.forEach { file ->
                         val inUse = blocks.any { it.attachmentPath == file.absolutePath } || attachmentPath == file.absolutePath
                         Row(Modifier.fillMaxWidth().background(Navy, RoundedCornerShape(10.dp)).padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(file.name.substringAfter('_', file.name), color = Color.White, fontSize = 12.sp, maxLines = 2)
-                                Text(String.format(java.util.Locale.US, "%.1f MB", file.length() / 1048576.0),
+                                Text(String.format(java.util.Locale.US, "%.1f MB · %s",
+                                    file.length() / 1048576.0, file.extension.uppercase().ifBlank { "FILE" }),
                                     color = Muted, fontSize = 10.sp)
+                            }
+                            IconButton(onClick = { previewFile = file }) {
+                                Icon(Icons.Default.Visibility, contentDescription = if (en) "Preview" else "پیش‌نمایش", tint = Accent)
                             }
                             TextButton(onClick = {
                                 attachmentPath = file.absolutePath
