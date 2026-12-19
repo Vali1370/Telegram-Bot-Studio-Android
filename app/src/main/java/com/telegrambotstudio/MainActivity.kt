@@ -864,6 +864,57 @@ private fun BotStudioApp() {
         var detail by remember(current.id) { mutableStateOf(current.detail) }
         var attachmentPath by remember(current.id) { mutableStateOf(current.attachmentPath) }
         var attachmentError by remember(current.id) { mutableStateOf<String?>(null) }
+        var showMediaLibrary by remember(current.id) { mutableStateOf(false) }
+        var libraryFiles by remember(current.id) { mutableStateOf<List<java.io.File>>(emptyList()) }
+        var libraryStatus by remember(current.id) { mutableStateOf<String?>(null) }
+        val botFolder = selectedBotUsername.removePrefix("@").lowercase()
+            .replace(Regex("[^a-z0-9_-]"), "_").ifBlank { "general" }
+        val libraryDirectory = java.io.File(java.io.File(context.filesDir, "workflow_media"), botFolder)
+        fun refreshLibrary() {
+            libraryFiles = libraryDirectory.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }.orEmpty()
+        }
+        val libraryImportPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+        ) { uris ->
+            libraryStatus = null
+            try {
+                libraryDirectory.mkdirs()
+                var imported = 0
+                uris.take(10).forEach { uri ->
+                    val originalName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        val column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+                    } ?: "media_file"
+                    val safeName = originalName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._ -]"), "_")
+                        .trim().take(80).ifBlank { "media_file" }
+                    val destination = java.io.File(libraryDirectory, "${System.currentTimeMillis()}_$safeName")
+                    try {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            destination.outputStream().use { output ->
+                                val buffer = ByteArray(8192)
+                                var total = 0L
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    total += count
+                                    require(total <= 50L * 1024L * 1024L) { "Each file must be 50 MB or smaller." }
+                                    output.write(buffer, 0, count)
+                                }
+                            }
+                        } ?: throw IllegalStateException("Cannot read selected file.")
+                        imported++
+                    } catch (error: Exception) {
+                        destination.delete()
+                        throw error
+                    }
+                }
+                refreshLibrary()
+                libraryStatus = if (en) "Imported $imported file(s)." else "$imported فایل وارد کتابخانه شد."
+            } catch (error: Exception) {
+                refreshLibrary()
+                libraryStatus = error.message ?: (if (en) "Import failed." else "وارد کردن فایل ناموفق بود.")
+            }
+        }
         val attachmentPicker = androidx.activity.compose.rememberLauncherForActivityResult(
             androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
         ) { uri ->
@@ -896,6 +947,52 @@ private fun BotStudioApp() {
                 }
             }
         }
+        if (showMediaLibrary) AlertDialog(
+            onDismissRequest = { showMediaLibrary = false },
+            title = { Text(if (en) "Media library · " + botFolder else "کتابخانه رسانه · " + botFolder) },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (en) "Files are stored privately on this phone for this bot only. Import up to 10 files at a time; each file can be up to 50 MB." else "فایل‌ها فقط در حافظه خصوصی همین گوشی و برای همین ربات ذخیره می‌شوند. هر بار حداکثر ۱۰ فایل و هر فایل تا ۵۰ مگابایت قابل ورود است.",
+                        color = Muted, fontSize = 11.sp)
+                    Button(onClick = { libraryImportPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp))
+                        Text(if (en) "Import files" else "وارد کردن فایل‌ها")
+                    }
+                    libraryStatus?.let { Text(it, color = Muted, fontSize = 11.sp) }
+                    if (libraryFiles.isEmpty()) {
+                        Text(if (en) "Your media library is empty." else "کتابخانه رسانه خالی است.", color = Muted, fontSize = 12.sp)
+                    }
+                    libraryFiles.forEach { file ->
+                        val inUse = blocks.any { it.attachmentPath == file.absolutePath } || attachmentPath == file.absolutePath
+                        Row(Modifier.fillMaxWidth().background(Navy, RoundedCornerShape(10.dp)).padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(file.name.substringAfter('_', file.name), color = Color.White, fontSize = 12.sp, maxLines = 2)
+                                Text(String.format(java.util.Locale.US, "%.1f MB", file.length() / 1048576.0),
+                                    color = Muted, fontSize = 10.sp)
+                            }
+                            TextButton(onClick = {
+                                attachmentPath = file.absolutePath
+                                attachmentError = null
+                                showMediaLibrary = false
+                            }) { Text(if (en) "Use" else "انتخاب") }
+                            IconButton(enabled = !inUse, onClick = {
+                                file.delete()
+                                refreshLibrary()
+                                libraryStatus = if (en) "File deleted." else "فایل حذف شد."
+                            }) {
+                                Icon(Icons.Default.Delete, null, tint = if (inUse) Muted else Color(0xFFE57373))
+                            }
+                        }
+                        if (inUse) Text(if (en) "In use by a workflow reply; remove it from the reply before deleting." else "این فایل در پاسخ گردش‌کار استفاده می‌شود؛ ابتدا پیوست را از پاسخ بردارید.",
+                            color = Muted, fontSize = 9.sp)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showMediaLibrary = false }) { Text(if (en) "Close" else "بستن") } },
+            containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White
+        )
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text(if (en) "Edit block" else "ویرایش بلوک") },
@@ -918,6 +1015,15 @@ private fun BotStudioApp() {
                             Icon(Icons.Default.AttachFile, null)
                             Spacer(Modifier.width(6.dp))
                             Text(if (attachmentPath.isBlank()) (if (en) "Attach image, video or file" else "پیوست عکس، ویدئو یا فایل") else (if (en) "Replace attached file" else "جایگزینی فایل پیوست"))
+                        }
+                        OutlinedButton(onClick = {
+                            refreshLibrary()
+                            libraryStatus = null
+                            showMediaLibrary = true
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.Collections, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (en) "Open this bot's media library" else "باز کردن کتابخانه رسانه این ربات")
                         }
                         if (attachmentPath.isNotBlank()) {
                             Text(if (en) "Attached: " + java.io.File(attachmentPath).name else "پیوست: " + java.io.File(attachmentPath).name,
