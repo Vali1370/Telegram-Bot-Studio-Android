@@ -143,6 +143,20 @@ object FlowEngine {
         return problems
     }
 
+    private fun normalizeKeyboardPlacement(blocks: List<FlowBlock>): List<FlowBlock> {
+        val normalized = blocks.toMutableList()
+        for (index in normalized.indices.reversed()) {
+            if (normalized[index].kind != "keyboard" ||
+                normalized.drop(index + 1).any { it.kind == "reply" }) continue
+            val previousReply = (index - 1 downTo 0).firstOrNull { normalized[it].kind == "reply" }
+            if (previousReply != null) {
+                val keyboard = normalized.removeAt(index)
+                normalized.add(previousReply, keyboard)
+            }
+        }
+        return normalized
+    }
+
     fun execute(
         incomingMessage: String,
         username: String,
@@ -151,7 +165,10 @@ object FlowEngine {
         userState: Map<String, String> = emptyMap()
     ): FlowExecutionResult {
         if (incomingMessage.isBlank()) return FlowExecutionResult(false, emptyList(), emptyList(), "Incoming message is empty.")
-        val validationErrors = validate(blocks)
+        // Older app versions appended a keyboard after the last reply. Recover that
+        // common layout automatically so the existing reply receives its buttons.
+        val executableBlocks = normalizeKeyboardPlacement(blocks)
+        val validationErrors = validate(executableBlocks)
         if (validationErrors.isNotEmpty()) {
             return FlowExecutionResult(false, emptyList(), emptyList(), validationErrors.joinToString("\n"))
         }
@@ -165,7 +182,7 @@ object FlowEngine {
         val pendingRules = mutableListOf<Rule>()
         var lastConditionMatched: Boolean? = null
         var branchReplyGate: Boolean? = null
-        for (block in blocks) {
+        for (block in executableBlocks) {
             when (block.kind) {
                 "trigger" -> Unit
                 "keyboard" -> {
