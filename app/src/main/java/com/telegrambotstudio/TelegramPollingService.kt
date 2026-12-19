@@ -13,6 +13,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
+internal fun isTelegramPollingConflict(message: String): Boolean {
+    val normalized = message.lowercase()
+    return normalized.contains("conflict") &&
+        (normalized.contains("webhook") ||
+            normalized.contains("getupdates") ||
+            normalized.contains("get updates"))
+}
+
 class TelegramPollingService : Service() {
     private data class BotWorker(val username: String, @Volatile var stopped: Boolean = false) {
         @Volatile var thread: Thread? = null
@@ -200,7 +208,7 @@ class TelegramPollingService : Service() {
                     if (botWorker.stopped || currentWorker.isInterrupted) break
                     val message = error.message ?: "Telegram polling failed"
                     val normalized = message.lowercase()
-                    if (normalized.contains("conflict with a webhook")) {
+                    if (isTelegramPollingConflict(message)) {
                         val diagnostic = try {
                             val storedToken = BotTokenVault.read(this, username)
                                 ?: throw IllegalStateException("Stored token not found")
