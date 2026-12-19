@@ -548,7 +548,7 @@ private fun BotStudioApp() {
         val array = org.json.JSONArray(raw)
         val parsed = (0 until array.length()).map { i ->
             val item = array.getJSONObject(i)
-            FlowBlock(item.getLong("id"), item.getString("kind"), item.getString("title"), item.getString("detail"))
+            FlowBlock(item.getLong("id"), item.getString("kind"), item.getString("title"), item.getString("detail"), item.optString("attachmentPath", ""))
         }
         // Migrate the original placeholder workflow: its descriptive condition was
         // not a valid rule, so FlowEngine rejected every incoming update.
@@ -591,12 +591,41 @@ private fun BotStudioApp() {
         previewResult = null
     }
     fun save(updated: List<FlowBlock>) {
-        blocks = updated
-        prefs.edit().putString(flowPreferenceKey(selectedBotUsername), encode(updated)).apply()
+        val normalized = updated.toMutableList()
+        // A newly added keyboard should decorate the last existing reply by default.
+        // Keep keyboards that already have a later reply in their intentional position.
+        for (index in normalized.indices.reversed()) {
+            if (normalized[index].kind != "keyboard" ||
+                normalized.drop(index + 1).any { it.kind == "reply" }) continue
+            val previousReply = (index - 1 downTo 0).firstOrNull { normalized[it].kind == "reply" }
+            if (previousReply != null) {
+                val keyboard = normalized.removeAt(index)
+                normalized.add(previousReply, keyboard)
+            }
+        }
+        blocks = normalized
+        prefs.edit().putString(flowPreferenceKey(selectedBotUsername), encode(normalized)).apply()
     }
     Column(Modifier.fillMaxSize()) {
         Text(if (en) "Conversation flow" else "جریان مکالمه ربات", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(if (en) "Create and edit your bot's steps" else "مراحل مکالمه ربات را بسازید و ویرایش کنید", color = Muted, fontSize = 13.sp)
+        val validationProblems = FlowEngine.validate(blocks)
+        if (validationProblems.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().padding(top = 10.dp)
+                    .background(Color(0xFF4A252B), RoundedCornerShape(12.dp)).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(if (en) "Workflow needs attention" else "گردش‌کار نیاز به اصلاح دارد",
+                    color = Color(0xFFFFB4AB), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                validationProblems.take(6).forEach { problem ->
+                    Text("• $problem", color = Color(0xFFFFDAD6), fontSize = 11.sp)
+                }
+                Text(if (en) "Incoming Telegram messages will not be processed until these issues are fixed."
+                    else "تا زمان رفع این موارد، پیام‌های ورودی تلگرام پردازش نمی‌شوند.",
+                    color = Color(0xFFFFB4AB), fontSize = 10.sp)
+            }
+        }
         InfoCard(
             if (en) "Dynamic reply variables" else "متغیرهای پاسخ پویا",
             if (en) "Use {message}, {username}, {first_name}, {last_name}, {chat_id}, {chat_type}, {chat_title}, {language_code}, and {bot_username} in any Reply. Values are filled from the real Telegram message when the bot runs."
@@ -717,7 +746,7 @@ private fun BotStudioApp() {
         val choices = listOf(
             Triple("trigger", if (en) "Incoming message" else "شروع با پیام دریافتی", if (en) "Starts the workflow when a Telegram message arrives" else "با دریافت پیام جدید، گردش‌کار را آغاز می‌کند"),
             Triple("reply", if (en) "Send a reply" else "ارسال پاسخ", if (en) "Send text; supports {first_name}, {message} and variables" else "ارسال متن؛ پشتیبانی از {first_name}، {message} و متغیرها"),
-            Triple("keyboard", if (en) "Add Telegram buttons" else "افزودن دکمه‌های تلگرام", if (en) "Attach a reply keyboard; edit JSON for inline buttons and callback_data" else "افزودن صفحه‌کلید؛ برای دکمه شیشه‌ای JSON و callback_data را ویرایش کنید"),
+            Triple("keyboard", if (en) "Add Telegram buttons" else "افزودن دکمه‌های تلگرام", if (en) "Adds an inline glass-button row by default; edit JSON for more buttons or a reply keyboard" else "به‌صورت پیش‌فرض دکمه‌های شیشه‌ای می‌سازد؛ برای تغییر چیدمان یا صفحه‌کلید معمولی JSON را ویرایش کنید"),
             Triple("condition", if (en) "If condition" else "اگر شرط برقرار بود", if (en) "Check text, Telegram fields or saved values" else "متن پیام، اطلاعات تلگرام یا مقدارهای ذخیره‌شده را بررسی می‌کند"),
             Triple("else_if", if (en) "Else if" else "وگرنه اگر", if (en) "Try another condition if the previous branch did not match" else "اگر شاخه قبلی برقرار نبود، شرط دیگری را بررسی می‌کند"),
             Triple("else", if (en) "Else / fallback" else "در غیر این صورت", if (en) "Fallback branch when earlier conditions do not match" else "وقتی شرط‌های قبلی برقرار نباشند اجرا می‌شود"),
@@ -762,7 +791,7 @@ private fun BotStudioApp() {
                         OutlinedButton(onClick = {
                             val colorTitle = title
                             val initialDetail = if (kind == "keyboard") {
-                                """{"keyboard":[[{"text":"بله"},{"text":"خیر"}]],"resize_keyboard":true,"one_time_keyboard":false}"""
+                                """{"inline_keyboard":[[{"text":"بله","callback_data":"yes"},{"text":"خیر","callback_data":"no"}]]}"""
                             } else detail
                             save(blocks + FlowBlock(nextId++, kind, colorTitle, initialDetail))
                             showBlockPicker = false
@@ -1095,7 +1124,7 @@ private fun BotStudioApp() {
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(if (en) "Title" else "عنوان") }, singleLine = true)
                     if (current.kind == "keyboard") {
                         Text(
-                            if (en) "Reply keyboard JSON example is prefilled. For inline buttons, use inline_keyboard with text and callback_data (or an HTTPS URL). Callback data becomes the next workflow input." else "نمونه JSON صفحه‌کلید معمولی از قبل وارد شده است. برای دکمه شیشه‌ای از inline_keyboard همراه text و callback_data (یا نشانی HTTPS) استفاده کنید. مقدار callback_data به‌عنوان ورودی مرحله بعد گردش‌کار بررسی می‌شود.",
+                            if (en) "Glass-style inline buttons are prefilled. Each callback_data value becomes the next workflow input. This button block is automatically placed before the reply it decorates." else "نمونه دکمه‌های شیشه‌ای از قبل آماده است. مقدار callback_data هر دکمه به‌عنوان ورودی گردش‌کار بعدی بررسی می‌شود. این بلوک به‌طور خودکار پیش از پاسخی قرار می‌گیرد که باید دکمه‌ها را نمایش دهد.",
                             color = Muted, fontSize = 11.sp
                         )
                     }
