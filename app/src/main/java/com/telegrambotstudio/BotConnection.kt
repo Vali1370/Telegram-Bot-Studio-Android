@@ -272,8 +272,9 @@ object TelegramBotApi {
                 ?: return@mapNotNull null
             val chat = message.optJSONObject("chat") ?: return@mapNotNull null
             val from = callback?.optJSONObject("from") ?: message.optJSONObject("from")
+            // Keep non-text message updates so the polling service can advance the offset.
+            // Dropping them here would replay the same update forever and block later messages.
             val text = callback?.optString("data").orEmpty().ifBlank { message.optString("text") }
-            if (text.isBlank()) return@mapNotNull null
             TelegramIncomingMessage(
                 update.optLong("update_id", 0L), chat.optLong("id").toString(), text,
                 from?.optString("username").orEmpty(),
