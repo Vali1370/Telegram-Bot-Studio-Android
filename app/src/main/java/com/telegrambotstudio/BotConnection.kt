@@ -23,6 +23,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 data class TelegramBotIdentity(val firstName: String, val username: String)
 
+data class TelegramWebhookInfo(val active: Boolean, val host: String, val pendingUpdates: Int)
+
 data class TelegramIncomingMessage(
     val updateId: Long,
     val chatId: String,
@@ -234,6 +236,21 @@ object TelegramBotApi {
     /** Backward-compatible alias for document upload callers. */
     fun sendDocument(context: Context, token: String, chatId: String, uri: android.net.Uri, caption: String = "") =
         sendMedia(context, token, chatId, uri, caption)
+
+    /** Read webhook status without changing or deleting the configured webhook. */
+    fun getWebhookInfo(token: String): TelegramWebhookInfo {
+        val result = request(token, "getWebhookInfo", JSONObject())
+        val info = result.getJSONObject("result")
+        val url = info.optString("url")
+        val host = try {
+            if (url.isBlank()) "" else java.net.URI(url).host.orEmpty()
+        } catch (_: Exception) { "" }
+        return TelegramWebhookInfo(
+            active = url.isNotBlank(),
+            host = host,
+            pendingUpdates = info.optInt("pending_update_count", 0).coerceAtLeast(0)
+        )
+    }
 
     fun getMe(token: String): TelegramBotIdentity {
         val result = request(token, "getMe", JSONObject())
