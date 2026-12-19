@@ -122,7 +122,15 @@ class TelegramPollingService : Service() {
                     for (update in updates) {
                         if (botWorker.stopped || currentWorker.isInterrupted) break
                         if (update.callbackQueryId.isNotBlank()) {
-                            TelegramBotApi.answerCallbackQuery(token, update.callbackQueryId)
+                            // A callback acknowledgement is best-effort: an expired query or
+                            // a transient answerCallbackQuery error must not discard the user's
+                            // button selection before the workflow can process it.
+                            try {
+                                TelegramBotApi.answerCallbackQuery(token, update.callbackQueryId)
+                            } catch (_: Exception) {
+                                // Continue with callback_data; sending the workflow reply below
+                                // will still surface genuine API/network failures.
+                            }
                         }
                         if (update.text.isBlank()) {
                             // A photo, sticker, document, or other non-text update must not
