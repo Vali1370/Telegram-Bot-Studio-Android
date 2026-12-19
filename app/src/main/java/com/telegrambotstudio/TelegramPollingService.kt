@@ -184,11 +184,28 @@ class TelegramPollingService : Service() {
                 } catch (error: Exception) {
                     if (botWorker.stopped || currentWorker.isInterrupted) break
                     val message = error.message ?: "Telegram polling failed"
-                    updateNotification(" @$username: $message")
                     val normalized = message.lowercase()
+                    if (normalized.contains("conflict with a webhook")) {
+                        val diagnostic = try {
+                            val storedToken = BotTokenVault.read(this, username)
+                                ?: throw IllegalStateException("Stored token not found")
+                            val webhook = TelegramBotApi.getWebhookInfo(storedToken)
+                            if (webhook.active) {
+                                "Webhook is active" +
+                                    (if (webhook.host.isNotBlank()) " on ${webhook.host}" else "") +
+                                    "; pending updates: ${webhook.pendingUpdates}. Disable it at its current provider only if you intend to use on-device polling."
+                            } else {
+                                "No active webhook reported. Another getUpdates client may be using this bot token."
+                            }
+                        } catch (diagnosticError: Exception) {
+                            "Webhook status could not be checked: ${diagnosticError.message ?: "unknown error"}"
+                        }
+                        updateNotification(" @$username: Polling conflict. $diagnostic")
+                        break
+                    }
+                    updateNotification(" @$username: $message")
                     if (normalized.contains("unauthorized") ||
                         normalized.contains("invalid token") ||
-                        normalized.contains("conflict with a webhook") ||
                         normalized.contains("terminated by other getupdates")) break
                     try {
                         Thread.sleep(retryDelayMs)
