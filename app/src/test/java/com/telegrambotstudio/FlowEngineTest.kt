@@ -299,6 +299,17 @@ class FlowEngineTest {
     }
 
     @Test
+    fun keyboardWithoutFollowingReplyIsRejectedWithActionableMessage() {
+        val errors = FlowEngine.validate(listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "reply", "Welcome", "Hello"),
+            FlowBlock(3, "keyboard", "Glass menu",
+                """{"inline_keyboard":[[{"text":"Help","callback_data":"help"}]]}""")
+        ))
+        assertTrue(errors.any { it.contains("no following Reply block") })
+    }
+
+    @Test
     fun inlineKeyboardMarkupIsValidatedAndAttached() {
         val markup = """{"inline_keyboard":[[{"text":"Buy","callback_data":"buy"},{"text":"Help","callback_data":"help"}]]}"""
         val result = FlowEngine.execute("hello", "alex", listOf(
