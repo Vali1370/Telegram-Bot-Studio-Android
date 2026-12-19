@@ -27,7 +27,23 @@ class FlowEngineTest {
             FlowBlock(3, "reply", "Empty reply", "  ")
         ))
         assertTrue(errors.any { it.contains("Numeric condition") })
-        assertTrue(errors.any { it.contains("cannot be empty") })
+        assertTrue(errors.any { it.contains("needs text or an attachment") })
+    }
+
+    @Test
+    fun attachmentOnlyReplyIsValidAndReturnedWithItsAttachmentPath() {
+        val attachment = "/data/user/0/com.telegrambotstudio/files/workflow_media/photo.jpg"
+        val blocks = listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "reply", "Photo reply", "", attachment)
+        )
+
+        assertTrue(FlowEngine.validate(blocks).isEmpty())
+        val result = FlowEngine.execute("send photo", "alex", blocks)
+
+        assertTrue(result.success)
+        assertEquals(listOf(""), result.replies)
+        assertEquals(listOf(attachment), result.replyAttachments)
     }
 
     @Test
