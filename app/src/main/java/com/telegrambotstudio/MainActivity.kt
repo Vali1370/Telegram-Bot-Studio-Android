@@ -920,7 +920,8 @@ private fun BotStudioApp() {
         ) { uri ->
             if (uri != null) {
                 try {
-                    val directory = java.io.File(context.filesDir, "workflow_media").apply { mkdirs() }
+                    libraryDirectory.mkdirs()
+                    val directory = libraryDirectory
                     val originalName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                         val column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                         if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
@@ -941,6 +942,7 @@ private fun BotStudioApp() {
                         }
                     } ?: throw IllegalStateException("Cannot read selected file.")
                     attachmentPath = destination.absolutePath
+                    refreshLibrary()
                     attachmentError = null
                 } catch (error: Exception) {
                     attachmentError = error.message ?: "Could not copy attachment."
