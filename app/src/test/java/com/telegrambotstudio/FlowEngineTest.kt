@@ -299,6 +299,19 @@ class FlowEngineTest {
     }
 
     @Test
+    fun keyboardAppendedAfterExistingReplyIsRecoveredAndAttached() {
+        val markup = """{"inline_keyboard":[[{"text":"Help","callback_data":"help"}]]}"""
+        val result = FlowEngine.execute("hello", "alex", listOf(
+            FlowBlock(1, "trigger", "Incoming", ""),
+            FlowBlock(2, "reply", "Welcome", "Hello"),
+            FlowBlock(3, "keyboard", "Glass menu", markup)
+        ))
+        assertTrue(result.success)
+        assertEquals(listOf("Hello"), result.replies)
+        assertEquals(listOf(markup), result.replyMarkups)
+    }
+
+    @Test
     fun keyboardWithoutFollowingReplyIsRejectedWithActionableMessage() {
         val errors = FlowEngine.validate(listOf(
             FlowBlock(1, "trigger", "Incoming", ""),
