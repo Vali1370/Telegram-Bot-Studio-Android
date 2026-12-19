@@ -135,6 +135,11 @@ object FlowEngine {
             }
         }
         if (blocks.none { it.kind == "reply" }) problems += "Add at least one Reply block."
+        blocks.forEachIndexed { index, block ->
+            if (block.kind == "keyboard" && blocks.drop(index + 1).none { it.kind == "reply" }) {
+                problems += "Keyboard '${block.title}' has no following Reply block. Move it before the reply it should decorate."
+            }
+        }
         return problems
     }
 
