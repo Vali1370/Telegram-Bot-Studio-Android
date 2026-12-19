@@ -1184,6 +1184,8 @@ private fun BotStudioApp() {
     var proxyHost by remember { mutableStateOf(proxyPrefs.getString("host", "").orEmpty()) }
     var proxyPort by remember { mutableStateOf(proxyPrefs.getInt("port", 0).takeIf { it > 0 }?.toString().orEmpty()) }
     var proxyStatus by remember { mutableStateOf<String?>(null) }
+    var telegramDiagnostic by remember { mutableStateOf<String?>(null) }
+    var diagnosticBusy by remember { mutableStateOf(false) }
     Text(if (en) "Settings" else "تنظیمات", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     InfoCard(if (en) "Language" else "زبان", if (en) "Persian / English — use the switch in the top bar." else "فارسی / انگلیسی — از کلید تغییر زبان بالای صفحه استفاده کنید.")
     Spacer(Modifier.height(8.dp))
@@ -1215,6 +1217,49 @@ private fun BotStudioApp() {
         }
     }, modifier = Modifier.fillMaxWidth()) { Text(if (en) "Save proxy settings" else "ذخیره تنظیمات پروکسی") }
     proxyStatus?.let { Text(it, color = if (it.contains("saved") || it.contains("ذخیره")) Color(0xFF81C784) else Color(0xFFFF8A80), fontSize = 12.sp) }
+    Spacer(Modifier.height(14.dp))
+    Text(if (en) "Telegram connection diagnostics" else "عیب‌یابی اتصال تلگرام", color = Color.White, fontWeight = FontWeight.Bold)
+    Text(
+        if (en) "Read-only check for each saved bot. It verifies the token and reports whether a webhook is active; it never changes or deletes webhook settings."
+        else "بررسی فقط‌خواندنی برای هر ربات ذخیره‌شده؛ اعتبار توکن و فعال‌بودن وب‌هوک را بررسی می‌کند و هیچ تنظیمی را تغییر نمی‌دهد یا حذف نمی‌کند.",
+        color = Muted, fontSize = 11.sp
+    )
+    if (localBots.isEmpty()) {
+        Text(if (en) "Add a bot first to run diagnostics." else "برای عیب‌یابی ابتدا یک ربات اضافه کنید.", color = Muted, fontSize = 12.sp)
+    } else {
+        localBots.forEach { bot ->
+            OutlinedButton(
+                enabled = !diagnosticBusy,
+                onClick = {
+                    diagnosticBusy = true
+                    telegramDiagnostic = if (en) "Checking @${bot.username}…" else "در حال بررسی @${bot.username}…"
+                    Thread {
+                        val result = try {
+                            val token = BotTokenVault.read(context, bot.username)
+                                ?: throw IllegalStateException(if (en) "Saved token not found. Remove and add this bot again." else "توکن ذخیره‌شده پیدا نشد؛ ربات را دوباره اضافه کنید.")
+                            val info = TelegramBotApi.getWebhookInfo(token)
+                            if (info.active) {
+                                if (en) " @${bot.username}: Webhook ACTIVE on ${info.host.ifBlank { "unknown host" }}; pending updates: ${info.pendingUpdates}. On-device getUpdates polling cannot receive updates while this webhook is active."
+                                else " @${bot.username}: وب‌هوک فعال است؛ میزبان: ${info.host.ifBlank { "نامشخص" }}؛ پیام‌های در انتظار: ${info.pendingUpdates}. تا وقتی وب‌هوک فعال باشد، دریافت با getUpdates روی گوشی انجام نمی‌شود."
+                            } else {
+                                if (en) " @${bot.username}: Token is valid and no webhook is active. If polling still reports a conflict, another app/device may be calling getUpdates with this token."
+                                else " @${bot.username}: توکن معتبر است و وب‌هوک فعالی وجود ندارد. اگر همچنان خطای تداخل دریافت می‌کنید، احتمالاً برنامه یا دستگاه دیگری با همین توکن از getUpdates استفاده می‌کند."
+                            }
+                        } catch (error: Exception) {
+                            (if (en) " @${bot.username}: Diagnostic failed — " else " @${bot.username}: عیب‌یابی ناموفق بود — ") + (error.message ?: "Unknown error")
+                        }
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            telegramDiagnostic = result
+                            diagnosticBusy = false
+                        }
+                    }.start()
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text((if (en) "Check @" else "بررسی @") + bot.username) }
+        }
+    }
+    if (diagnosticBusy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+    telegramDiagnostic?.let { Text(it, color = if (it.contains("ACTIVE") || it.contains("فعال است") || it.contains("failed") || it.contains("ناموفق")) Color(0xFFFFB74D) else Color(0xFF81C784), fontSize = 12.sp) }
     Spacer(Modifier.height(12.dp))
     Text(if (en) "Cloud server connection" else "اتصال به سرور ابری", color = Color.White, fontWeight = FontWeight.Bold)
     OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it; status = null },
