@@ -115,6 +115,21 @@ class TelegramPollingService : Service() {
             var offset = prefs.getLong(username.lowercase(), 0L)
             var retryDelayMs = 2_000L
 
+            // Report an existing webhook before the first getUpdates request.
+            // This is read-only: never remove or modify a webhook automatically.
+            try {
+                val webhook = TelegramBotApi.getWebhookInfo(token)
+                if (webhook.active) {
+                    val host = webhook.host.takeIf { it.isNotBlank() }?.let { " on $it" }.orEmpty()
+                    updateNotification(
+                        " @$username: Webhook is active$host; pending updates: ${webhook.pendingUpdates}. " +
+                            "On-device polling needs that webhook disabled at its current provider."
+                    )
+                }
+            } catch (_: Exception) {
+                // Diagnostics must not prevent normal polling when the status endpoint is unavailable.
+            }
+
             while (!botWorker.stopped && !currentWorker.isInterrupted) {
                 try {
                     val updates = TelegramBotApi.getUpdates(token, offset, 10)
