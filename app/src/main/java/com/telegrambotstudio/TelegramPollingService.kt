@@ -124,6 +124,13 @@ class TelegramPollingService : Service() {
                         if (update.callbackQueryId.isNotBlank()) {
                             TelegramBotApi.answerCallbackQuery(token, update.callbackQueryId)
                         }
+                        if (update.text.isBlank()) {
+                            // A photo, sticker, document, or other non-text update must not
+                            // remain at the head of getUpdates forever.
+                            offset = maxOf(offset, update.updateId + 1L)
+                            prefs.edit().putLong(username.lowercase(), offset).apply()
+                            continue
+                        }
                         val stateScope = "${update.chatId}:${update.userId.ifBlank { update.chatId }}"
                         val flow = FlowEngine.execute(
                             update.text,
